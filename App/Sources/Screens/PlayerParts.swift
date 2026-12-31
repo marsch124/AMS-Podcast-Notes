@@ -7,6 +7,8 @@ struct TimeLine: View {
     var position: Double
     var duration: Double
     var marks: [Double]
+    /// Where chapters begin: small gaps in the line.
+    var chapters: [Double] = []
     var seek: (Double) -> Void
     @GestureState private var dragged: Double?
     /// Which way the finger went, decided once in the first 10 points; nil before that.
@@ -31,6 +33,10 @@ struct TimeLine: View {
                     Capsule().fill(.white.opacity(0.3)).frame(height: 6)
                     Capsule().fill(.white).frame(width: w * part, height: 6)
                     if duration > 0 {
+                        // More than forty would only be a row of dots.
+                        ForEach(Array((chapters.count > 40 ? [] : chapters).enumerated()), id: \.offset) { _, t in
+                            if t > 1 { Rectangle().fill(.black.opacity(0.75)).frame(width: 2, height: 6).offset(x: (w - 2) * min(1, max(0, t / duration))) }
+                        }
                         ForEach(Array(marks.enumerated()), id: \.offset) { _, t in
                             RoundedRectangle(cornerRadius: 1.5).fill(Theme.keepBright).frame(width: 3, height: 14)
                                 .offset(x: (w - 3) * min(1, max(0, t / duration)))
@@ -64,12 +70,14 @@ struct TimeLine: View {
     }
 }
 
-/// The speed, 0.8 to 2.5: one tap on a usual speed, or a tenth slower or faster.
+/// Speed and sound: one tap on a usual speed or a tenth slower or faster, for all shows or this one; under it what is done to the sound.
 struct SpeedPicker: View {
+    @Environment(Downloads.self) private var downloads
     @Environment(Player.self) private var player
-    private let usual: [Double] = [0.8, 1, 1.2, 1.5, 1.8, 2, 2.5]
+    @Environment(Store.self) private var store
+    private let usual: [[Double]] = [[0.8, 1, 1.2, 1.5], [1.8, 2, 2.5, 3]]
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Button { player.setSpeed(player.speed - 0.1) } label: { Label("Slower", systemImage: "tortoise.fill") }
                     .buttonStyle(SoftButton(colour: Theme.shows)).disabled(player.speed <= AppSettings.speeds.lowerBound).accessibilityIdentifier("speed-slower")
@@ -77,17 +85,41 @@ struct SpeedPicker: View {
                 Button { player.setSpeed(player.speed + 0.1) } label: { Label("Faster", systemImage: "hare.fill") }
                     .buttonStyle(SoftButton(colour: Theme.shows)).disabled(player.speed >= AppSettings.speeds.upperBound).accessibilityIdentifier("speed-faster")
             }
-            HStack(spacing: 5) {
-                ForEach(usual, id: \.self) { s in
-                    let chosen = abs(player.speed - s) < 0.05
-                    Button { player.setSpeed(s) } label: { Text(ListenText.speed(s)).monospacedDigit().frame(minWidth: 22) }
-                        .buttonStyle(SpeedChoice(chosen: chosen))
-                        .accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("speed-\(ListenText.speed(s))")
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(usual, id: \.self) { row in
+                    GridRow {
+                        ForEach(row, id: \.self) { s in
+                            let chosen = abs(player.speed - s) < 0.05
+                            Button { player.setSpeed(s) } label: { Text(ListenText.speed(s)).monospacedDigit().frame(maxWidth: .infinity) }
+                                .buttonStyle(SpeedChoice(chosen: chosen))
+                                .accessibilityAddTraits(chosen ? .isSelected : []).accessibilityIdentifier("speed-\(ListenText.speed(s))")
+                        }
+                    }
                 }
             }
+            if player.current != nil {
+                Toggle("Only for this show", isOn: Binding(get: { player.hasOwnSpeed }, set: { player.setOwnSpeed($0) })).accessibilityIdentifier("speed-own")
+            }
+            Divider()
+            SoundSwitches()
+            if store.data.settings.skipSilence, let now = player.current, downloads.localFile(for: now.id) == nil {
+                Text("Silence is skipped once the episode is loaded.").font(.footnote).foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("sound-silence-waits")
+            }
         }
-        .foregroundStyle(.white).padding(10).fixedSize()
+        .tint(Theme.shows).foregroundStyle(.white).padding(12).fixedSize()
         .accessibilityElement(children: .contain).accessibilityIdentifier("speed-picker")
+    }
+}
+/// What is done to the sound of every show; in the player and in Settings the same three.
+struct SoundSwitches: View {
+    @Environment(Store.self) private var store
+    private func wish(_ title: String, _ key: WritableKeyPath<AppSettings, Bool>, _ id: String) -> some View {
+        Toggle(title, isOn: Binding(get: { store.data.settings[keyPath: key] }, set: { v in store.editSettings { $0[keyPath: key] = v } })).accessibilityIdentifier(id)
+    }
+    var body: some View {
+        wish("Skip silence", \.skipSilence, "sound-silence")
+        wish("Clearer voices", \.clearVoices, "sound-clear")
+        wish("Same loudness for every show", \.sameLoudness, "sound-level")
     }
 }
 /// One of the usual speeds: the chosen one in full indigo, the others as a light wash.
@@ -97,7 +129,7 @@ private struct SpeedChoice: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.body.weight(.medium)).lineLimit(1)
             .foregroundStyle(chosen ? Color.white : Theme.ink(Theme.shows, scheme))
-            .padding(.horizontal, 7).padding(.vertical, 4)
+            .padding(.horizontal, 6).padding(.vertical, 4)
             .background(chosen ? Theme.shows : Theme.wash(Theme.shows, scheme), in: Capsule())
             .opacity(configuration.isPressed ? 0.55 : 1)
     }

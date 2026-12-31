@@ -1,0 +1,11 @@
+AMS Podcast Notes 0.4: the player.
+
+1. Speed: switch on Skip silence and listen to a loaded episode. Are the pauses short, and are no words cut?
+2. Clearer voices, in traffic. Is it better, or too sharp?
+3. Two shows, one after the other: are they equally loud?
+4. Speed, Only for this show: another show keeps its own speed.
+5. Show settings: jump over the opening and the end of a show.
+6. An episode with chapters: one back, one on, and tap the name for the list.
+7. Speaker: play on the kitchen speaker, and keep a note while it plays there.
+8. Pause for a moment: it goes on 3 seconds earlier.
+9. Settings: choose your jumps, and new episodes over the mobile network.

@@ -135,4 +135,42 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(app, "show-settings").waitForExistence(timeout: 10))
         #endif
     }
+
+    /// 0.4: chapters and text in the player, the chosen jump, a show's own speed, how far he has listened.
+    func testThePlayer() {
+        #if !os(macOS)
+        let app = launch(["-open", "listen"])
+        XCTAssertTrue(el(app, "chapter-now").waitForExistence(timeout: 30))
+        XCTAssertTrue(el(app, "chapter-now").label.hasPrefix("4 of 6"))
+        el(app, "chapter-next").tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'chapter-now' AND label BEGINSWITH '5 of 6'")).firstMatch.waitForExistence(timeout: 10))
+        el(app, "listen-episode").tap()
+        XCTAssertTrue(el(app, "chapter-1").waitForExistence(timeout: 10))
+        el(app, "chapter-1").tap()
+        el(app, "episode-done").tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'chapter-now' AND label BEGINSWITH '2 of 6'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "listen-speaker").exists)
+        el(app, "listen-speed").tap()
+        XCTAssertTrue(el(app, "speed-own").waitForExistence(timeout: 10))
+        app.switches["speed-own"].switches.firstMatch.tap()
+        el(app, "speed-3").tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'speed-now' AND label == 'Speed 3'")).firstMatch.waitForExistence(timeout: 5))
+        app.terminate()
+
+        // The speed of all shows is another one; the jump he picks is the one on the button.
+        let settings = launch(["-open", "settings"])
+        XCTAssertTrue(el(settings, "settings-jump-ahead").waitForExistence(timeout: 30))
+        settings.segmentedControls["settings-jump-ahead"].buttons["45"].tap()
+        el(settings, "settings-done").tap()
+        el(settings, "mini-open").tap()
+        XCTAssertTrue(settings.buttons["Ahead 45 seconds"].waitForExistence(timeout: 10))
+        settings.terminate()
+
+        let show = launch(["-open", "shows", "-show", "first", "-sheet", "showsettings"])
+        XCTAssertTrue(el(show, "show-opening").waitForExistence(timeout: 30))
+        show.steppers["show-opening"].buttons.element(boundBy: 1).tap()
+        el(show, "show-settings-save").tap()
+        XCTAssertTrue(el(show, "heard-bar").waitForExistence(timeout: 10))
+        #endif
+    }
 }

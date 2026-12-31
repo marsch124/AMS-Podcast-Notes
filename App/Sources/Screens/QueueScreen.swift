@@ -55,6 +55,7 @@ struct QueueScreen: View {
                     Text([show?.title ?? "", e.position > 0 && e.duration > e.position ? TimeText.length(left(e)) + " left" : e.duration > 0 ? TimeText.length(e.duration) : ""]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    if let part = EpisodeLine.part(position: e.position, duration: e.duration, played: e.played) { HeardBar(part: part) }
                 }
                 Spacer(minLength: 4)
                 DownloadMark(state: downloads.state(of: e.id))

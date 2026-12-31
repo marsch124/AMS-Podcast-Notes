@@ -21,6 +21,11 @@ public struct FeedEpisode: Codable, Equatable, Identifiable, Sendable {
     public var about: String
     /// The show's own transcript of this episode, when the feed names one that can be read.
     public var transcript: FeedTranscript?
+    /// The chapters the feed itself lists, and the address of its chapter file (since 0.4).
+    public var chapters: [Chapter]?
+    public var chapterFile: String?
+    /// A video: only its sound is played.
+    public var isVideo: Bool { kind.hasPrefix("video") }
     public var id: String { EpisodeMark.id(showID: showID, key: key) }
     public init(showID: String, key: String, title: String, date: Date? = nil, duration: Double = 0, audio: String, kind: String = "", bytes: Int = 0, about: String = "") {
         self.showID = showID; self.key = key; self.title = title; self.date = date; self.duration = duration; self.audio = audio; self.kind = kind; self.bytes = bytes; self.about = about
@@ -32,6 +37,9 @@ public struct ParsedFeed: Equatable, Sendable {
     public var title = "", author = "", artwork = "", language = ""
     /// Newest first. `showID` is empty: the one who knows the show fills it in (`episodes(for:)`).
     public var episodes: [FeedEpisode] = []
+    /// The episodes' texts as the feed writes them (with links), by the episode's key: of the newest ones only. Kept apart: they are large.
+    public var texts: [String: String] = [:]
+    public static let mostTexts = 150, longestText = 40_000
     public func episodes(for show: Show) -> [FeedEpisode] { episodes.map { var e = $0; e.showID = show.id; return e } }
 }
 
@@ -107,6 +115,8 @@ public enum Feed {
             default: return (order[a.key] ?? 0) < (order[b.key] ?? 0)
             }
         }
+        let kept = Set(feed.episodes.prefix(ParsedFeed.mostTexts).map(\.key))
+        feed.texts = feed.texts.filter { kept.contains($0.key) }
         return feed
     }
 
@@ -116,19 +126,20 @@ public enum Feed {
         private var path: [String] = []
         private var text = ""
         private var item: FeedEpisode?
-        private var guid = "", summary = "", describe = ""
+        private var guid = "", summary = "", describe = "", encoded = ""
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
             let n = name.lowercased()
             path.append(n); text = ""
             switch n {
             case "channel": sawChannel = true
-            case "item": item = FeedEpisode(showID: "", key: "", title: "", audio: ""); guid = ""; summary = ""; describe = ""
+            case "item": item = FeedEpisode(showID: "", key: "", title: "", audio: ""); guid = ""; summary = ""; describe = ""; encoded = ""
             case "enclosure":
-                // The first enclosure that is sound (or names no kind) is the episode.
-                guard item != nil, item?.audio.isEmpty == true, let url = attributes["url"]?.trimmed, !url.isEmpty else { break }
+                // The first enclosure that is sound (or names no kind) is the episode; a video only when there is no sound beside it.
+                guard item != nil, let url = attributes["url"]?.trimmed, !url.isEmpty else { break }
                 let kind = attributes["type"]?.trimmed.lowercased() ?? ""
                 guard kind.isEmpty || kind.hasPrefix("audio") || kind.hasPrefix("video") else { break }
+                guard item?.audio.isEmpty == true || (item?.isVideo == true && !kind.hasPrefix("video")) else { break }
                 item?.audio = url; item?.kind = kind; item?.bytes = Int(attributes["length"]?.trimmed ?? "") ?? 0
             case "itunes:image":
                 if let href = attributes["href"]?.trimmed, !href.isEmpty, item == nil { feed.artwork = href }
@@ -136,6 +147,10 @@ public enum Feed {
                 guard item != nil, let url = attributes["url"]?.trimmed, url.lowercased().hasPrefix("http"), let kind = attributes["type"]?.trimmed.lowercased(), let rank = FeedTranscript.rank(kind) else { break }
                 if let have = item?.transcript, (FeedTranscript.rank(have.kind) ?? 99) <= rank { break }
                 item?.transcript = FeedTranscript(address: url, kind: kind)
+            case "podcast:chapters":
+                if item != nil, let url = attributes["url"]?.trimmed, url.lowercased().hasPrefix("http") { item?.chapterFile = url }
+            case "psc:chapter":
+                if item != nil, let start = attributes["start"]?.trimmed, start.first?.isNumber == true { let had = item?.chapters ?? []; item?.chapters = had + [Chapter(start: Feed.seconds(start), title: attributes["title"] ?? "", link: attributes["href"])] }
             default: break
             }
         }
@@ -155,12 +170,16 @@ public enum Feed {
                 case "itunes:duration": item?.duration = Feed.seconds(value)
                 case "itunes:summary": summary = value
                 case "description": describe = value
+                case "content:encoded": encoded = value
                 case "item":
                     if var e = item {
                         e.key = guid.isEmpty ? e.audio : guid
                         e.about = Feed.plainText(describe.isEmpty ? summary : describe)
                         if e.title.isEmpty { e.title = "Episode without a name" }
                         feed.episodes.append(e)
+                        // The longest is the whole one.
+                        let text = [encoded, describe, summary].max { $0.count < $1.count } ?? ""
+                        if !text.isEmpty { feed.texts[e.key] = String(text.prefix(ParsedFeed.longestText)) }
                     }
                     item = nil
                 default: break

@@ -126,3 +126,11 @@ The engine classes get the store in their `init` (`Player(store:downloads:noteMa
 - `Player.practice`: while it is set, presses go to the practice page and keep nothing. `Practice` ends by itself after two minutes without a press.
 - `Store.teach`, `removeName`, `setTitle`, `setFixedWords` are the only writers of names, titles and corrected words.
 - `NoteWriting(id:what:)` opens `NoteEditor` for own words, title or corrected words.
+
+## 0.4: the player
+- Core `PlayerRules.swift` (`Jump`, `StepBack`, `ShowEnds`, `MobileDownloads`, `EpisodeLine`), `Chapters.swift` (`Chapter`, `Chapters`, `ShowText`), `SoundRules.swift` (`SoundMap`, `Silences`, `LevelKeeper`, `SoundChain`). `Library.currentFormat` 3, `leastFormat` 1.
+- `Show.speed / skipStart / skipEnd`; `AppSettings.jumpBack / jumpAhead / stepBack / skipSilence / clearVoices / sameLoudness / mobile`; `Library.speed(forShow:)`.
+- `Player`: `jumpBack()`, `jumpAhead()`, `chapter(next:of:)`, `hasOwnSpeed`, `setOwnSpeed(_:)`, `speakerName`. `setSpeed` changes the show's own speed when it has one.
+- `EpisodeFacts` (environment): `look(_:duration:)`, `episodeID`, `chapters`, `text`, `isVideo`. `SoundReader`, `SoundTap` (iOS), `VideoSound`.
+- `Downloads.fetch(id:audio:auto:small:)`; `Feeds.text(showID:key:)`.
+- Background downloads do not work in an unsigned simulator build: sign it ad hoc to try them.

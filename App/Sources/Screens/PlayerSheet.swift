@@ -28,7 +28,10 @@ struct PlayerSheet: View {
     @Environment(Store.self) private var store
     @Environment(Desk.self) private var desk
     @Environment(Player.self) private var player
+    @Environment(EpisodeFacts.self) private var facts
+    @Environment(Downloads.self) private var downloads
     @Environment(\.dismiss) private var dismiss
+    @State private var showsEpisode = PictureArgs.sheet("episode")
     /// `-kept` keeps the line up for a picture.
     @State private var said: String? = Store.isSample && LaunchArg.has("-kept") ? "Kept" : nil
     @State private var showsSpeed = PictureArgs.sheet("speed")
@@ -41,6 +44,10 @@ struct PlayerSheet: View {
             .background { LinearGradient(colors: [tone.mix(with: .black, by: 0.18), tone.mix(with: .black, by: 0.62)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
             .environment(\.colorScheme, .dark)
             .task(id: player.current?.id) { await takeColour() }
+            .task(id: "\(player.current?.id ?? "") \(Int(player.duration)) \(player.current.map { downloads.state(of: $0.id) == .here } ?? false)") {
+                if let now = player.current { await facts.look(now.episode, duration: player.duration) }
+            }
+            .sheet(isPresented: $showsEpisode) { EpisodeSheet().notSavedAlert().testLook() }
             .modifier(Said(text: $said))
             .presentationDragIndicator(.visible)
             .onAppear { PictureArgs.apply(player) }
@@ -95,7 +102,8 @@ struct PlayerSheet: View {
                     .foregroundStyle(.white.opacity(0.75)).lineLimit(1).accessibilityIdentifier("listen-show")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            TimeLine(position: player.position, duration: player.duration, marks: player.notesKeptInCurrent) { player.seek(to: $0) }.padding(.top, 8)
+            if !chapters.isEmpty { chapterLine.padding(.top, 6) }
+            TimeLine(position: player.position, duration: player.duration, marks: player.notesKeptInCurrent, chapters: chapters.map(\.start)) { player.seek(to: $0) }.padding(.top, chapters.isEmpty ? 8 : 0)
             controls
             Button { player.keep(from: .button) } label: {
                 Label(ListenText.keepButton(secondsBefore: store.data.settings.secondsBefore), systemImage: "bookmark.fill")
@@ -133,11 +141,33 @@ struct PlayerSheet: View {
         .font(.footnote).labelStyle(.titleAndIcon)
     }
 
+    private var chapters: [Chapter] { facts.episodeID == player.current?.id ? facts.chapters : [] }
+    /// The chapter that plays, between "one back" and "one on"; a tap on its name opens the list.
+    private var chapterLine: some View {
+        let i = Chapters.index(at: player.position, in: chapters)
+        return HStack(spacing: 4) {
+            Button { player.chapter(next: false, of: chapters) } label: { Image(systemName: "backward.end.fill").frame(width: 36, height: 36).contentShape(Rectangle()) }
+                .accessibilityLabel("Chapter before").accessibilityIdentifier("chapter-back")
+            Button { showsEpisode = true } label: {
+                Text(i.map { "\($0 + 1) of \(chapters.count) · \(chapters[$0].title)" } ?? "\(chapters.count) chapters").font(.subheadline.weight(.medium)).lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 36).contentShape(Rectangle())
+            }
+            .accessibilityHint("Opens the chapters").accessibilityIdentifier("chapter-now")
+            Button { player.chapter(next: true, of: chapters) } label: { Image(systemName: "forward.end.fill").frame(width: 36, height: 36).contentShape(Rectangle()) }
+                .disabled(Chapters.next(from: player.position, in: chapters) == nil).accessibilityLabel("Next chapter").accessibilityIdentifier("chapter-next")
+        }
+        .buttonStyle(.plain)
+    }
+
     private var controls: some View {
+        let back = store.data.settings.jumpBack, ahead = store.data.settings.jumpAhead
+        return controls(back, ahead)
+    }
+    private func controls(_ back: Int, _ ahead: Int) -> some View {
         HStack(spacing: 0) {
             Spacer()
-            Button { player.jump(by: -15) } label: { Image(systemName: "gobackward.15").font(.title).frame(width: 60, height: 60).contentShape(Rectangle()) }
-                .accessibilityLabel("Back 15 seconds").accessibilityIdentifier("listen-back")
+            Button { player.jumpBack() } label: { Image(systemName: "gobackward.\(back)").font(.title).frame(width: 60, height: 60).contentShape(Rectangle()) }
+                .accessibilityLabel("Back \(back) seconds").accessibilityIdentifier("listen-back")
             Spacer()
             Button { player.toggle() } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44)).frame(width: 76, height: 64).contentShape(Rectangle())
@@ -145,14 +175,14 @@ struct PlayerSheet: View {
             }
             .accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("listen-play")
             Spacer()
-            Button { player.jump(by: 30) } label: { Image(systemName: "goforward.30").font(.title).frame(width: 60, height: 60).contentShape(Rectangle()) }
-                .accessibilityLabel("Ahead 30 seconds").accessibilityIdentifier("listen-ahead")
+            Button { player.jumpAhead() } label: { Image(systemName: "goforward.\(ahead)").font(.title).frame(width: 60, height: 60).contentShape(Rectangle()) }
+                .accessibilityLabel("Ahead \(ahead) seconds").accessibilityIdentifier("listen-ahead")
             Spacer()
         }
         .buttonStyle(.plain).padding(.vertical, 4)
     }
 
-    /// Speed, sleep and queue: a figure or a symbol with its word, on one piece of glass.
+    /// Speed (and sound), sleep, the speaker, the episode's page and the queue: a figure or a symbol with its word, on one piece of glass.
     private var foot: some View {
         HStack(spacing: 0) {
             Button { showsSpeed = true } label: { item("Speed") { Text(ListenText.speed(player.speed) + "×").font(.headline).monospacedDigit() } }
@@ -165,12 +195,17 @@ struct PlayerSheet: View {
             } label: {
                 TimelineView(.periodic(from: .now, by: 20)) { time in
                     let on = player.sleepsAtEndOfEpisode || (player.sleepEndsAt.map { $0 > time.date } ?? false)
-                    item(player.sleepsAtEndOfEpisode ? "Sleep at the end" : on ? ListenText.sleep(endsAt: player.sleepEndsAt, now: time.date) : "Sleep") {
+                    item(player.sleepsAtEndOfEpisode ? "At the end" : on ? ListenText.sleep(endsAt: player.sleepEndsAt, now: time.date) : "Sleep") {
                         Image(systemName: on ? "moon.fill" : "moon").font(.title3)
                     }
                 }
             }
             .accessibilityIdentifier("listen-sleep")
+            item(player.speakerName ?? "Speaker") { Image(systemName: "airplay.audio").font(.title3) }
+                .accessibilityHidden(true)
+                .overlay { SpeakerButton() }
+            Button { showsEpisode = true } label: { item("Episode") { Image(systemName: "text.alignleft").font(.title3) } }
+                .accessibilityLabel("Chapters and text of the episode").accessibilityIdentifier("listen-episode")
             Button { dismiss(); desk.part = .queue } label: { item("Queue \(store.data.queued.count)") { Image(systemName: "list.bullet").font(.title3) } }
                 .accessibilityIdentifier("listen-queue")
         }

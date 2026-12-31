@@ -36,6 +36,7 @@ final class AppParts {
     let noteMaker: NoteMaker
     let clips: Clips
     let player: Player
+    let facts: EpisodeFacts
 
     init() {
         store = Store()
@@ -48,6 +49,7 @@ final class AppParts {
         let feeds = self.feeds
         noteMaker.transcript = { feeds.episode($0)?.transcript }
         player = Player(store: store, downloads: downloads, noteMaker: noteMaker, clips: clips)
+        facts = EpisodeFacts(feeds: feeds, downloads: downloads)
         // The Lock Screen button, Siri and the Action button come in through here (Shared/KeepIntent.swift).
         let player = self.player
         KeepDoor.keep = { player.keep(from: .intent); return player.lastKeepMessage ?? "" }
@@ -55,7 +57,7 @@ final class AppParts {
 }
 extension View {
     func appParts(_ p: AppParts) -> some View {
-        environment(p.store).environment(p.desk).environment(p.feeds).environment(p.downloads).environment(p.noteMaker).environment(p.clips).environment(p.player)
+        environment(p.store).environment(p.desk).environment(p.feeds).environment(p.downloads).environment(p.noteMaker).environment(p.clips).environment(p.player).environment(p.facts)
     }
 }
 

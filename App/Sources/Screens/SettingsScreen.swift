@@ -26,6 +26,7 @@ struct SettingsScreen: View {
                 #if os(iOS)
                 keep
                 playerPart
+                soundPart
                 storage
                 #endif
                 Section {
@@ -96,22 +97,41 @@ struct SettingsScreen: View {
 
     private var playerPart: some View {
         Section {
-            choice("Downloads kept per show", [1, 3, 5, 10], store.data.settings.downloadsPerShow, id: "settings-per-show") { v in store.editSettings { $0.downloadsPerShow = v } }
-            Stepper(value: Binding(get: { player.speed }, set: { player.setSpeed($0) }), in: AppSettings.speeds, step: 0.1) {
-                HStack { Text("Speed"); Spacer(minLength: 8); Text(ListenText.speed(player.speed)).monospacedDigit().foregroundStyle(.secondary) }
+            Stepper(value: Binding(get: { store.data.settings.speed }, set: { v in store.editSettings { $0.speed = AppSettings.speed(v) } }), in: AppSettings.speeds, step: 0.1) {
+                HStack { Text("Speed"); Spacer(minLength: 8); Text(ListenText.speed(store.data.settings.speed)).monospacedDigit().foregroundStyle(.secondary) }
             }
             .accessibilityIdentifier("settings-speed")
-        } header: { PartHeading(text: "Player", symbol: "play.circle.fill", colour: Theme.settings) }
+            choice("Jump back", Jump.choices, store.data.settings.jumpBack, id: "settings-jump-back") { v in store.editSettings { $0.jumpBack = v } }
+            choice("Jump ahead", Jump.choices, store.data.settings.jumpAhead, id: "settings-jump-ahead") { v in store.editSettings { $0.jumpAhead = v } }
+            choice("Back after a pause", StepBack.choices, store.data.settings.stepBack, id: "settings-step-back") { v in store.editSettings { $0.stepBack = v } }
+        } header: { PartHeading(text: "Player", symbol: "play.circle.fill", colour: Theme.settings) } footer: { Text("Jumps in seconds. A show can have its own speed: open the show, Show settings.") }
+    }
+
+    private var soundPart: some View {
+        Section { SoundSwitches().tint(Theme.settings) } header: { PartHeading(text: "Sound", symbol: "waveform", colour: Theme.settings) } footer: {
+            Text("Skip silence works once the episode is on the iPhone. Clearer voices helps in traffic and wind.")
+        }
     }
 
     private var storage: some View {
         Section {
+            choice("Kept per show", [1, 3, 5, 10], store.data.settings.downloadsPerShow, id: "settings-per-show") { v in store.editSettings { $0.downloadsPerShow = v } }
+            Spread {
+                Text("Over the mobile network")
+            } second: {
+                Picker("Over the mobile network", selection: Binding(get: { store.data.settings.mobileDownloads }, set: { v in store.editSettings { $0.mobile = v.rawValue } })) {
+                    ForEach(MobileDownloads.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("settings-mobile")
+            }
             Spread {
                 SettingsRow(symbol: "internaldrive.fill", colour: Theme.settings, title: "Downloads on this iPhone", detail: SizeText.text(downloads.bytesUsed)).accessibilityIdentifier("settings-storage")
             } second: {
                 if downloads.bytesUsed > 0 { RemoveButton(text: "Remove all downloads") { asksRemoveDownloads = true }.fixedSize().accessibilityIdentifier("settings-remove-downloads") }
             }
-        } header: { PartHeading(text: "Storage", symbol: "internaldrive.fill", colour: Theme.settings) }
+        } header: { PartHeading(text: "Downloads", symbol: "arrow.down.circle.fill", colour: Theme.settings) } footer: {
+            Text("For new episodes that come by themselves. Small: up to 60 MB, about an hour. An episode you tap comes over any network.")
+        }
     }
 
     /// A few fixed values to choose from, beside the name of the setting.
@@ -148,7 +168,7 @@ struct HowToPressScreen: View {
         Way(id: "action", symbol: "button.programmable", title: "Action button", lines: ["In the iPhone’s Settings: Action Button, then Shortcut, then choose Keep That from Podcast Notes."]),
         Way(id: "siri", symbol: "waveform", title: "Siri", lines: ["Say “Keep that in Podcast Notes”."]),
         Way(id: "button", symbol: "bookmark.fill", title: "The Keep button", lines: ["Keep, in the player. The Keep in the small player does the same."]),
-        Way(id: "double", symbol: "goforward.30", title: double ? "Triple press and the Garmin back button" : "Double press and the Garmin skip button", lines: ["They jump 30 seconds ahead. They keep nothing."], keeps: false),
+        Way(id: "double", symbol: "goforward", title: double ? "Triple press and the Garmin back button" : "Double press and the Garmin skip button", lines: ["They jump \(store.data.settings.jumpAhead) seconds ahead. They keep nothing."], keeps: false),
     ] }
     var body: some View {
         Form {
@@ -163,7 +183,7 @@ struct HowToPressScreen: View {
                     .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("press-which")
                 }
                 NavigationLink(value: SettingsScreen.Page.practice) { SettingsRow(symbol: "hand.tap.fill", colour: Theme.keep, title: "Practise", detail: "Press, and see that it arrives") }.accessibilityIdentifier("press-practice")
-            } header: { PartHeading(text: "Headphones and watch", symbol: "headphones", colour: Theme.settings) } footer: { Text("The other one jumps 30 seconds ahead.") }
+            } header: { PartHeading(text: "Headphones and watch", symbol: "headphones", colour: Theme.settings) } footer: { Text("The other one jumps \(store.data.settings.jumpAhead) seconds ahead.") }
             #endif
             Section {
                 ForEach(ways.filter(\.keeps)) { row($0) }
@@ -172,7 +192,7 @@ struct HowToPressScreen: View {
             }
             Section {
                 ForEach(ways.filter { !$0.keeps }) { row($0) }
-            } header: { PartHeading(text: "These do not", symbol: "goforward.30", colour: Theme.settings) }
+            } header: { PartHeading(text: "These do not", symbol: "goforward", colour: Theme.settings) }
         }
         .formStyle(.grouped).tightPage().navigationTitle("How to press").inlineTitle().screenID("press-screen")
     }

@@ -209,7 +209,7 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(lib.liveNotes.contains { $0.language == "de" })
         XCTAssertEqual(lib.noteTimes(inEpisode: lib.inProgress[0].id), [1391, 2075])
         for s in Sample.shows { XCTAssertFalse(Sample.feedEpisodes(for: s).isEmpty) }
-        XCTAssertEqual(AppSettings.speed(3), 2.5); XCTAssertEqual(AppSettings.speed(1.26), 1.3)
+        XCTAssertEqual(AppSettings.speed(3), 3); XCTAssertEqual(AppSettings.speed(1.26), 1.3)
     }
 
     func testGuideIsShort() {

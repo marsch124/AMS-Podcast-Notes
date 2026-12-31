@@ -60,6 +60,8 @@ enum Sound {
             try? session.setCategory(.playback, mode: .spokenAudio, options: [])
         }
     }
+    /// The name of the AirPlay speaker the sound goes to; nil otherwise.
+    static var speakerName: String? { session.currentRoute.outputs.first { $0.portType == .airPlay }?.portName }
     /// Headphones, a headset, the car: sound that only he hears. (Not the iPhone's own loudspeaker.)
     static var isPrivate: Bool {
         session.currentRoute.outputs.contains { ![.builtInSpeaker, .builtInReceiver].contains($0.portType) }

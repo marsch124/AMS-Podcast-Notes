@@ -13,7 +13,7 @@ import MediaPlayer
 /// file meanwhile. The sound session is `.playback` (spoken audio) and plays on with the screen off.
 /// What the buttons outside the app do (Lock Screen, headphones, watch, car): see `setUpRemote`.
 /// The press: see `keep(from:)` and `afterPress`. With `-sample` it shows an invented episode at 23:41 and never
-/// makes a sound. On the Mac nothing plays in 0.1.
+/// makes a sound. On the Mac nothing plays.
 @MainActor @Observable
 final class Player {
     private(set) var current: PlayingEpisode?
@@ -22,7 +22,10 @@ final class Player {
     private(set) var position: TimeInterval = 0
     /// 0 = not known yet.
     private(set) var duration: TimeInterval = 0
+    /// The speed of what is loaded: the show's own, else the one of all shows.
     private(set) var speed: Double = 1
+    /// The kitchen speaker's name while the sound goes there; nil on headphones and the iPhone itself.
+    private(set) var speakerName: String?
     /// When the sleep timer stops the podcast; nil = off.
     private(set) var sleepEndsAt: Date?
     /// The sleep timer of the kind "at the end of this episode".
@@ -51,6 +54,18 @@ final class Player {
     @ObservationIgnored private var watches: [NSObjectProtocol] = []
     @ObservationIgnored private var lastSaved = Date.distantPast
     @ObservationIgnored private var isSeeking = false
+    @ObservationIgnored private var seekTurn = 0
+    /// Where it stood when it was paused; nil once he moved it himself. Play begins a few seconds before it.
+    @ObservationIgnored private var pausedPosition: Double?
+    /// It began after the show's opening by itself (not at a place he chose).
+    @ObservationIgnored private var beganAfterOpening = false
+    /// He is listening to the show's end by his own wish: it is not cut off.
+    @ObservationIgnored private var wantsTheEnd = false
+    /// What is known of the loaded episode's file: its loudness and its silences.
+    @ObservationIgnored private var map: (id: String, map: SoundMap)?
+    @ObservationIgnored private var mapWork: (id: String, task: Task<Void, Never>)?
+    @ObservationIgnored private var silenceWatch: Any?
+    @ObservationIgnored private var lastSettings: AppSettings?
     /// Where to start once the loaded sound is ready (a jump asked for before that would be dropped).
     @ObservationIgnored private var startAt: Double?
     @ObservationIgnored private var messageTurn = 0
@@ -83,6 +98,7 @@ final class Player {
     /// iOS refused the microphone while the app was not on the screen: not tried again until it has been in front.
     @ObservationIgnored private var recordRefused = false
     #if os(iOS)
+    @ObservationIgnored private var chain: SoundChain?
     @ObservationIgnored private let speaker = Speaker()
     @ObservationIgnored private let recorder = CommentRecorder()
     @ObservationIgnored private var artwork: (address: String, picture: MPMediaItemArtwork)?
@@ -90,7 +106,7 @@ final class Player {
 
     init(store: Store, downloads: Downloads, noteMaker: NoteMaker, clips: Clips? = nil) {
         self.store = store; self.downloads = downloads; self.noteMaker = noteMaker
-        speed = store.data.settings.speed
+        speed = store.data.speed(forShow: store.data.inProgress.first?.showID)
         if Store.isSample {
             if !LaunchArg.has("-empty"), let e = store.data.inProgress.first, let show = store.data.show(e.showID) {
                 current = PlayingEpisode(show: show, episode: e, artwork: nil)
@@ -102,13 +118,14 @@ final class Player {
         // Where he stopped last time is in the player again, ready to carry on.
         if let e = store.data.inProgress.first, let show = store.data.show(e.showID) {
             current = PlayingEpisode(show: show, episode: e, artwork: URL(string: show.artwork))
-            position = e.position; duration = e.duration
+            position = e.position; duration = e.duration; pausedPosition = e.position
         }
         noteMaker.isTailPlaying = { [weak self] note in self.map { $0.settling == note.id || ($0.tails[note.id] != nil && $0.current?.id == note.episodeID) } ?? false }
         downloads.isInUse = { [weak self] id in self?.current?.id == id }
         clips?.beforePlaying = { [weak self] in self?.pause() }
         // The episode's file arrived while its sound from the internet is stuck: carry on from the file.
-        downloads.onChange { [weak self] in _ = self?.switchToFile() }
+        downloads.onChange { [weak self] in self?.switchToFile(); self?.readSound() }
+        watchStore()
         #if os(iOS)
         setUpSession()
         setUpRemote()
@@ -134,10 +151,15 @@ final class Player {
         let mark = store.data.episode(episode.id) ?? episode
         // Finished before, or stopped in its last seconds: from the start.
         let nearEnd = mark.duration > 0 && mark.position > mark.duration - 5
-        let from = mark.played || nearEnd ? 0 : max(0, mark.position)
+        let fresh = mark.played || nearEnd || mark.position <= 0
+        let opening = ShowEnds.start(opening: show.skipStart, end: show.skipEnd, duration: mark.duration)
+        let from = fresh ? opening : StepBack.place(mark.position, back: store.data.settings.stepBack, opening: opening)
+        beganAfterOpening = fresh && opening > 0
+        pausedPosition = nil
         if mark.played || nearEnd { store.editEpisode(mark.id) { $0.played = false; $0.position = 0 } }
         current = PlayingEpisode(show: show, episode: mark, artwork: URL(string: show.artwork))
         position = from; duration = mark.duration
+        setSpeedOfShow()
         if store.data.queue.contains(mark.id) { store.queueTake(mark.id) }
         load()
     }
@@ -164,6 +186,8 @@ final class Player {
     func seek(to seconds: TimeInterval) {
         let wanted = max(0, duration > 0 ? min(seconds, duration) : seconds)
         position = wanted
+        pausedPosition = nil; beganAfterOpening = false
+        wantsTheEnd = endOfShow.map { wanted >= $0 } ?? false
         guard Engine.plays, let cur = current else { return }
         guard let engine, loadedID == cur.id else {
             // Nothing is loaded yet: it will start there.
@@ -174,28 +198,68 @@ final class Player {
         guard engine.currentItem?.status == .readyToPlay else { startAt = wanted; return }
         jump(engine, to: wanted)
     }
-    private func jump(_ engine: AVPlayer, to wanted: Double) {
+    /// `exact`: over a silence, where a fifth of a second would touch a word.
+    private func jump(_ engine: AVPlayer, to wanted: Double, exact: Bool = false) {
         isSeeking = true
-        engine.seek(to: CMTime(seconds: wanted, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.2, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.2, preferredTimescale: 600)) { [weak self] _ in
+        seekTurn += 1
+        let mine = seekTurn, off = exact ? CMTime.zero : CMTime(seconds: 0.2, preferredTimescale: 600)
+        engine.seek(to: CMTime(seconds: wanted, preferredTimescale: 44_100), toleranceBefore: off, toleranceAfter: off) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
+                // A newer jump is on its way: that one says when it is over.
+                guard let self, self.seekTurn == mine else { return }
                 self.isSeeking = false
                 self.checkTails()
                 self.tellNowPlaying()
             }
         }
     }
-    /// Back 15 = `jump(by: -15)`, ahead 30 = `jump(by: 30)`.
     func jump(by seconds: TimeInterval) { seek(to: livePosition + seconds) }
+    /// The two jump buttons, as long as Settings says.
+    func jumpBack() { jump(by: -Double(store.data.settings.jumpBack)) }
+    func jumpAhead() { jump(by: Double(store.data.settings.jumpAhead)) }
+    /// To the next chapter, or to the start of this one (just begun: of the one before).
+    func chapter(next: Bool, of list: [Chapter]) {
+        if next { if let to = Chapters.next(from: livePosition, in: list) { seek(to: to) } } else { seek(to: Chapters.previous(from: livePosition, in: list)) }
+    }
 
-    /// 0.8 … 2.5; remembered in Settings. The voices keep their pitch.
+    /// 0.8 … 3, for what is playing: the show's own speed when it has one, else the speed of all shows. The voices keep their pitch.
     func setSpeed(_ wanted: Double) {
-        speed = AppSettings.speed(wanted)
-        store.editSettings { $0.speed = self.speed }
+        let new = AppSettings.speed(wanted)
+        if hasOwnSpeed, let id = current?.show.id { store.editShow(id) { $0.speed = new } } else { store.editSettings { $0.speed = new } }
+        setSpeedOfShow()
+    }
+    /// The show in the player has a speed of its own.
+    var hasOwnSpeed: Bool { current.flatMap { store.data.show($0.show.id)?.speed } != nil }
+    /// On: this show keeps the speed it has now, whatever the others do. Off: it goes with all shows again.
+    func setOwnSpeed(_ on: Bool) {
+        guard let id = current?.show.id else { return }
+        let now = speed
+        store.editShow(id) { $0.speed = on ? now : nil }
+        setSpeedOfShow()
+    }
+    private func setSpeedOfShow() {
+        let new = store.data.speed(forShow: current?.show.id)
+        guard new != speed else { return }
+        speed = new
         guard let engine else { return }
         engine.defaultRate = Float(speed)
         if engine.rate > 0 { engine.rate = Float(speed) }
         tellNowPlaying()
+    }
+
+    /// Settings or the show changed, here or on another device: speed, jumps and sound follow while it plays.
+    private func watchStore() {
+        withObservationTracking { _ = store.data } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.watchStore()
+                self.setSpeedOfShow()
+                #if os(iOS)
+                self.setRemoteJumps()
+                #endif
+                if self.store.data.settings != self.lastSettings { self.lastSettings = self.store.data.settings; self.soundWishes() }
+            }
+        }
     }
 
     /// nil or 0 = off (also the "end of the episode" kind).
@@ -218,6 +282,7 @@ final class Player {
         engine?.pause()
         isPlaying = false
         pausedAt = Date()
+        defer { pausedPosition = position }
         stallTurn += 1
         stalledSince = nil
         if problem == Player.waitingForInternet { problem = nil }
@@ -233,11 +298,54 @@ final class Player {
         if isListeningForComment { isPlaying = true; endComment(); return }
         if loadedID != cur.id || engine?.currentItem == nil || engine?.currentItem?.status == .failed {
             // It stands at its end (it finished a while ago): play starts it from the beginning.
-            if duration > 0, position > duration - 5 { position = 0 }
+            if duration > 0, position > duration - 5 {
+                let show = store.data.show(cur.show.id) ?? cur.show
+                position = ShowEnds.start(opening: show.skipStart, end: show.skipEnd, duration: duration)
+                beganAfterOpening = position > 0
+            } else { goBackAfterPause() }
             load()
             return
         }
+        // Paused while it came from the internet, and its file is here now and just as long: on from the file.
+        if fileCanTakeOver {
+            if startAt == nil { position = livePosition }
+            goBackAfterPause()
+            load()
+            return
+        }
+        if goBackAfterPause(), let engine {
+            if engine.currentItem?.status == .readyToPlay { jump(engine, to: position) } else { startAt = position }
+        }
         start()
+    }
+
+    /// It plays from the internet, and its file is here and just as long (another length: other adverts, other times).
+    private var fileCanTakeOver: Bool {
+        guard loadedIsStream, let cur = current, loadedID == cur.id, let map, map.id == cur.id, duration > 0, abs(map.map.length - duration) < 1 else { return false }
+        return downloads.localFile(for: cur.id) != nil
+    }
+    /// Silence can only be skipped in the file: while he listens, the file takes over where the internet's copy is.
+    private func goOnFromFile() {
+        guard loadedIsStream, isPlaying, store.data.settings.skipSilence, !isListeningForComment, !isSeeking, startAt == nil, engine?.timeControlStatus == .playing, fileCanTakeOver else { return }
+        position = livePosition
+        load()
+    }
+
+    /// After a pause: a few seconds earlier (Settings), unless he moved it meanwhile.
+    @discardableResult
+    private func goBackAfterPause() -> Bool {
+        guard let at = pausedPosition, let cur = current else { return false }
+        pausedPosition = nil
+        let to = StepBack.place(at, back: store.data.settings.stepBack, opening: (store.data.show(cur.show.id) ?? cur.show).skipStart)
+        guard at - to > 0.1 else { return false }
+        position = to
+        return true
+    }
+    /// Where the show's end begins that is jumped over; nil = it plays to its real end.
+    private var endOfShow: Double? {
+        guard let cur = current else { return nil }
+        let show = store.data.show(cur.show.id) ?? cur.show
+        return ShowEnds.stop(opening: show.skipStart, end: show.skipEnd, duration: duration)
     }
 
     /// The seconds of the episode right now (the screen's `position` is half a second behind at most).
@@ -261,14 +369,77 @@ final class Player {
         } else { problem = "This episode has no sound file."; isPlaying = false; return }
 
         let engine = self.engine ?? makeEngine()
+        #if os(iOS)
+        // A video podcast: only its sound, and it plays on with the screen off.
+        engine.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        chain = nil
+        #endif
         item.audioTimePitchAlgorithm = .timeDomain        // faster or slower, the voices keep their pitch
         watch(item)
         stalledSince = nil
         engine.replaceCurrentItem(with: item)
         loadedID = cur.id
         startAt = position > 0 ? position : nil
+        isSeeking = false; seekTurn += 1
+        wantsTheEnd = endOfShow.map { position >= $0 } ?? false
         loadArtwork()
+        if map?.id != cur.id { map = nil }
+        watchSilences()
+        soundWishes()
         start()
+    }
+
+    // MARK: The sound itself: silences, loudness, clearer voices
+
+    /// What Settings asks of the sound, put to work on what is loaded.
+    private func soundWishes() {
+        #if os(iOS)
+        guard Engine.plays, let cur = current, loadedID == cur.id, let item = engine?.currentItem else { return }
+        let s = store.data.settings, id = cur.id
+        let known = map.flatMap { $0.id == id ? $0.map.level : nil }
+        let want = SoundChain.Want(clear: s.clearVoices, level: s.sameLoudness, known: known)
+        if let chain { chain.set(want) } else if want.clear || want.level {
+            let made = SoundChain(want)
+            chain = made
+            Task {
+                guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, self.chain === made, self.engine?.currentItem === item else { return }
+                item.audioMix = SoundTap.mix(track, made)
+            }
+        }
+        readSound()
+        watchSilences()
+        #endif
+    }
+    /// Reads the loaded episode's file through, once, when a wish needs it.
+    private func readSound() {
+        // The file went (removed, or fetched afresh): what was known of it goes too.
+        if let map, map.id == current?.id, downloads.localFile(for: map.id) == nil { self.map = nil }
+        guard Engine.plays, let id = current?.id, loadedID == id, map?.id != id, mapWork?.id != id, store.data.settings.skipSilence || store.data.settings.sameLoudness,
+              let file = downloads.localFile(for: id) else { return }
+        mapWork?.task.cancel()
+        mapWork = (id, Task {
+            var found = await Task.detached(priority: .utility) { SoundReader.kept(id) }.value
+            if found == nil, let made = await SoundReader.read(file) { found = made; LocalFile.write(made, to: SoundReader.url(id)) }
+            guard !Task.isCancelled else { return }
+            // One that cannot be read is not tried again and again: an empty map says "nothing known".
+            self.map = (id, found ?? SoundMap(level: nil, length: 0, skips: []))
+            self.mapWork = nil
+            self.soundWishes()
+        })
+    }
+    /// Woken at every silence of the file that plays. (The internet's copy may hold other adverts: there nothing is jumped over.)
+    private func watchSilences() {
+        if let silenceWatch { engine?.removeTimeObserver(silenceWatch) }
+        silenceWatch = nil
+        guard store.data.settings.skipSilence, !loadedIsStream, let engine, let map, map.id == loadedID else { return }
+        let times = map.map.starts.map { NSValue(time: CMTime(seconds: $0 + 0.01, preferredTimescale: 44_100)) }
+        guard !times.isEmpty else { return }
+        silenceWatch = engine.addBoundaryTimeObserver(forTimes: times, queue: .main) { [weak self] in MainActor.assumeIsolated { self?.jumpSilence() } }
+    }
+    private func jumpSilence() {
+        guard isPlaying, !isListeningForComment, !isSeeking, startAt == nil, let engine, engine.timeControlStatus == .playing, let map, map.id == loadedID, !loadedIsStream,
+              let to = map.map.target(at: engine.currentTime().seconds) else { return }
+        jump(engine, to: to, exact: true)
     }
 
     private func start() {
@@ -351,6 +522,8 @@ final class Player {
         if abs(position - t) > 0.05 { position = t }
         checkTails()
         if let end = sleepEndsAt, Date() >= end { sleepEndsAt = nil; pause(); return }
+        if isPlaying, !wantsTheEnd, let end = endOfShow, t >= end { engine?.pause(); finished(); return }
+        goOnFromFile()
         // Where he is, written down every half minute while it plays (and at every pause).
         if isPlaying, Date().timeIntervalSince(lastSaved) >= 30 { savePosition() }
     }
@@ -376,8 +549,17 @@ final class Player {
         guard item === engine?.currentItem, let cur = current, loadedID == cur.id else { return }
         switch item.status {
         case .readyToPlay:
-            if let at = startAt, let engine { startAt = nil; jump(engine, to: at) }
             let d = item.duration.seconds
+            if var at = startAt, let engine {
+                startAt = nil
+                // The opening was jumped over before the length was known, and this one is too short for that (a trailer).
+                if beganAfterOpening, d.isFinite, d > 0, let cur = current {
+                    let show = store.data.show(cur.show.id) ?? cur.show
+                    at = ShowEnds.start(opening: show.skipStart, end: show.skipEnd, duration: d); position = at
+                }
+                jump(engine, to: at)
+            }
+            for track in item.tracks where track.assetTrack?.mediaType == .video { track.isEnabled = false }
             if d.isFinite, d > 0, abs(d - duration) > 1 {
                 duration = d
                 store.editEpisode(cur.id) { $0.duration = d }
@@ -413,7 +595,9 @@ final class Player {
         store.editEpisode(cur.id) { $0.played = true; $0.position = 0; $0.lastPlayedAt = Date() }
         endTails()
         let length = duration > 0 ? duration : position
-        ended = (cur, length, Date(), loadedIsStream)
+        // Its end was jumped over: a press right after is for the last half minute he heard.
+        ended = (cur, !wantsTheEnd ? min(length, endOfShow ?? length) : length, Date(), loadedIsStream)
+        pausedPosition = nil
         loadedID = nil
         let sleeps = sleepsAtEndOfEpisode
         sleepsAtEndOfEpisode = false
@@ -600,7 +784,8 @@ final class Player {
         }
         let inFront = Engine.isInFront
         // iOS said no to the microphone from a locked iPhone before: the podcast is not paused for nothing again.
-        guard settings.askComment, !isInterrupted, inFront || !recordRefused, await microphoneAllowed(noteID) else { letGo(); return }
+        // On the kitchen speaker the microphone would pull the sound back to the iPhone: the note is kept without a comment.
+        guard settings.askComment, speakerName == nil, !isInterrupted, inFront || !recordRefused, await microphoneAllowed(noteID) else { letGo(); return }
         // He paused, or changed the episode, while "Kept" was said.
         guard !isListeningForComment, isPlaying == wasPlaying else { letGo(); return }
 
@@ -645,6 +830,7 @@ final class Player {
         } else {
             isPlaying = false
             pausedAt = Date()
+            pausedPosition = position
             savePosition()
             endTails()
         }
@@ -699,6 +885,7 @@ final class Player {
         // Only the kind of sound is said here; the session becomes active at the first play, so that starting
         // the app does not stop the music of another app.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
+        speakerName = Sound.speakerName
         let nc = NotificationCenter.default
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let kind = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
@@ -736,6 +923,7 @@ final class Player {
             engine?.pause()
             isPlaying = false
             pausedAt = Date()
+            pausedPosition = position
             savePosition()
             endTails()
             tellNowPlaying()
@@ -749,6 +937,7 @@ final class Player {
     }
 
     private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?) {
+        speakerName = Sound.speakerName
         // The headphones left (pulled out, switched off, out of reach): pause, never play on out loud.
         guard reason == .oldDeviceUnavailable, Date() > ownRouteChangeUntil, !isListeningForComment, isPlaying else { return }
         pause()
@@ -758,10 +947,10 @@ final class Player {
 
     /// What the buttons outside the app do.
     ///  • play / pause / the headphones' single press: play and pause.
-    ///  • "next track" — AirPods double press, the Garmin's skip button, the car's ⏭: jump ahead 30 s.
+    ///  • "next track" — AirPods double press, the Garmin's skip button, the car's ⏭: jump ahead.
     ///  • "previous track" — AirPods triple press, the Garmin's back button, the car's ⏮: KEEP A NOTE.
     ///    (Settings can swap these two: `doubleKeeps`.)
-    ///  • skip back 15 / ahead 30: these are what the Lock Screen and Control Centre draw beside play/pause
+    ///  • skip back / ahead, as long as Settings says: these are what the Lock Screen and Control Centre draw beside play/pause
     ///    (when an app offers both skips and tracks, iOS draws the skips). The time line can be dragged.
     ///  • "bookmark" (some car screens and accessories): keep a note.
     private func setUpRemote() {
@@ -789,17 +978,23 @@ final class Player {
         on(c.changePlaybackPositionCommand) { p, e in if let e = e as? MPChangePlaybackPositionCommandEvent { p.seek(to: e.positionTime) } }
         on(c.nextTrackCommand) { p, _ in p.press(.next) }
         on(c.previousTrackCommand) { p, _ in p.press(.previous) }
-        c.skipForwardCommand.preferredIntervals = [30]
-        on(c.skipForwardCommand) { p, e in p.jump(by: (e as? MPSkipIntervalCommandEvent)?.interval ?? 30) }
-        c.skipBackwardCommand.preferredIntervals = [15]
-        on(c.skipBackwardCommand) { p, e in p.jump(by: -((e as? MPSkipIntervalCommandEvent)?.interval ?? 15)) }
+        setRemoteJumps()
+        on(c.skipForwardCommand) { p, e in if let i = (e as? MPSkipIntervalCommandEvent)?.interval, i > 0 { p.jump(by: i) } else { p.jumpAhead() } }
+        on(c.skipBackwardCommand) { p, e in if let i = (e as? MPSkipIntervalCommandEvent)?.interval, i > 0 { p.jump(by: -i) } else { p.jumpBack() } }
         c.bookmarkCommand.localizedTitle = "Keep"
         on(c.bookmarkCommand) { p, _ in p.keep(from: .remote) }
         for off in [c.seekForwardCommand, c.seekBackwardCommand, c.changePlaybackRateCommand, c.likeCommand, c.dislikeCommand, c.ratingCommand] { off.isEnabled = false }
     }
 
     private func press(_ button: Press.Button) {
-        if Press.keeps(button, doubleKeeps: store.data.settings.doubleKeeps) { keep(from: .remote) } else { jump(by: 30) }
+        if Press.keeps(button, doubleKeeps: store.data.settings.doubleKeeps) { keep(from: .remote) } else { jumpAhead() }
+    }
+    /// The Lock Screen draws the numbers of Settings.
+    private func setRemoteJumps() {
+        let c = MPRemoteCommandCenter.shared(), s = store.data.settings
+        let ahead = [NSNumber(value: s.jumpAhead)], back = [NSNumber(value: s.jumpBack)]
+        if c.skipForwardCommand.preferredIntervals != ahead { c.skipForwardCommand.preferredIntervals = ahead }
+        if c.skipBackwardCommand.preferredIntervals != back { c.skipBackwardCommand.preferredIntervals = back }
     }
     /// The practice page has closed: the Lock Screen shows the episode again.
     func practiceEnded() { practice = nil; tellNowPlaying() }

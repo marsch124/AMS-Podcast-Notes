@@ -152,12 +152,14 @@ struct ShowPage: View {
         let state = downloads.state(of: e.id)
         let played = mark?.played == true, queued = store.data.queue.contains(e.id)
         let isCurrent = player.current?.id == e.id
+        let at = isCurrent ? player.position : mark?.position ?? 0
         return Button { player.play(e) } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.title).lineLimit(2).foregroundStyle(isCurrent ? Theme.ink(Theme.listen, scheme) : Color.primary)
-                    Text(EpisodeLine.text(date: e.date, duration: e.duration, position: mark?.position ?? 0, played: played) + (isCurrent ? " · in the player" : ""))
+                    Text(EpisodeLine.text(date: e.date, duration: e.duration, position: at, played: played) + (e.isVideo ? " · video" : "") + (isCurrent ? " · in the player" : ""))
                         .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    if let part = EpisodeLine.part(position: at, duration: e.duration > 0 ? e.duration : mark?.duration ?? 0, played: played) { HeardBar(part: part) }
                     if case .failed(let why) = state { ProblemLine(text: why, id: "episode-problem-\(e.id)") }
                 }
                 Spacer(minLength: 4)
@@ -201,18 +203,22 @@ struct ShowPage: View {
     }
 }
 
-/// A show's own settings: fetch its new episodes by themselves, or remove the show.
+/// A show's own settings: its new episodes by themselves, its speed, its opening and its end, or remove the show.
 struct ShowSettingsSheet: View {
     var show: Show
     var onRemoved: () -> Void
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var bySelf: Bool
+    @State private var speed: Double?
+    @State private var opening: Double
+    @State private var end: Double
     @State private var asksRemove = false
 
     init(show: Show, onRemoved: @escaping () -> Void) {
         self.show = show; self.onRemoved = onRemoved
-        _bySelf = State(initialValue: show.downloadsBySelf)
+        _bySelf = State(initialValue: show.downloadsBySelf); _speed = State(initialValue: show.speed)
+        _opening = State(initialValue: show.skipStart); _end = State(initialValue: show.skipEnd)
     }
 
     var body: some View {
@@ -224,6 +230,16 @@ struct ShowSettingsSheet: View {
                     Text("The newest \(count(store.data.settings.downloadsPerShow, "episode")) of this show \(store.data.settings.downloadsPerShow == 1 ? "is" : "are") kept on the iPhone.")
                 }
                 Section {
+                    Toggle("Its own speed", isOn: Binding(get: { speed != nil }, set: { speed = $0 ? store.data.settings.speed : nil })).tint(Theme.shows).accessibilityIdentifier("show-own-speed")
+                    if let now = speed {
+                        Stepper(value: Binding(get: { now }, set: { speed = AppSettings.speed($0) }), in: AppSettings.speeds, step: 0.1) { value("Speed", ListenText.speed(now)) }.accessibilityIdentifier("show-speed")
+                    }
+                } footer: { if speed == nil { Text("Now it plays at the speed of all shows, \(ListenText.speed(store.data.settings.speed)).") } }
+                Section {
+                    Stepper(value: $opening, in: 0...ShowEnds.longest, step: ShowEnds.step) { value("Jump over the opening", seconds(opening)) }.accessibilityIdentifier("show-opening")
+                    Stepper(value: $end, in: 0...ShowEnds.longest, step: ShowEnds.step) { value("Jump over the end", seconds(end)) }.accessibilityIdentifier("show-end")
+                } footer: { Text("For music and adverts that are the same every time. An episode then begins later and counts as played earlier.") }
+                Section {
                     RemoveButton(text: "Remove show") { asksRemove = true }.accessibilityIdentifier("show-remove")
                 } footer: { Text("Your notes from this show stay.") }
             }
@@ -232,7 +248,7 @@ struct ShowSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("show-settings-cancel") }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { if store.editShow(show.id, { $0.downloadsBySelf = bySelf }) { dismiss() } }
+                    Button("Save") { if store.editShow(show.id, { $0.downloadsBySelf = bySelf; $0.speed = speed; $0.skipStart = opening; $0.skipEnd = end }) { dismiss() } }
                         .mainButton(Theme.shows).accessibilityIdentifier("show-settings-save")
                 }
             }
@@ -241,9 +257,11 @@ struct ShowSettingsSheet: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Your notes from this show stay. You can undo it for 10 seconds.") }
         }
-        .macSheet(width: 420, height: 300)
+        .macSheet(width: 420, height: 460)
         .screenID("show-settings-screen")
     }
+    private func value(_ title: String, _ now: String) -> some View { HStack { Text(title); Spacer(minLength: 8); Text(now).monospacedDigit().foregroundStyle(.secondary) } }
+    private func seconds(_ s: Double) -> String { s <= 0 ? "Off" : TimeText.text(s) }
 }
 
 // MARK: - Add a show

@@ -1,9 +1,9 @@
 # AMS Podcast Notes — specification
 
-Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
+Version 0.4. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
 
 ## Data
-- One shared file, `library.json` (format 2), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
+- One shared file, `library.json` (format 3; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
 - The file holds: shows, the episodes he touched (played, queued, kept a note in), notes, the queue, settings, the names he taught. The full episode lists of the feeds and the downloaded audio stay on each device.
 - Every record has an id, the moment of its last change and, when removed, a tombstone. Two devices' copies are merged record by record: the newer change wins; a removal wins over any change made elsewhere without knowing; only "put back" (Undo, or a safety copy) lifts it.
 - A note's words (made by the iPhone) and his own words (typed later) each carry their own time: when one device fills the words and another edits his own words, both stay. The same holds for his title and his corrected words (each its own time).
@@ -29,7 +29,7 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 
 ## The press
 - What keeps a note: the Keep button (player, small player), the "previous track" command (AirPods triple press, Garmin back, car back; or, when Settings › How to press says Double press, the "next track" command), the bookmark command, and one intent used by the Lock Screen / Control Centre control, Siri and the Action button.
-- What does not: the other of the two (as delivered "next track": AirPods double press, Garmin skip) jumps 30 seconds ahead. The skip buttons are 15 back and 30 ahead.
+- What does not: the other of the two (as delivered "next track": AirPods double press, Garmin skip) jumps ahead as far as Settings says (30 seconds at first). The skip buttons of the headphones, the Lock Screen and the player go back and ahead as chosen (15 and 30 at first).
 - Order: the note is saved first; the podcast gets quieter and a voice says "Kept"; the podcast pauses and listens for a spoken comment (ends after about 2 seconds of silence, after about 3 seconds when nothing is said, at most 30 seconds); it carries on where it paused.
 - A second press within 5 seconds: the same note begins 30 seconds earlier, each further press within 5 seconds of the last another 30, up to about four minutes or the start of the episode. The voice says how much ("Kept the last minute"), not while the microphone listens. The sound is cut only when these seconds are over. Two signals less than 0.8 s apart are one press. A press while he is speaking his comment ends the comment.
 - A short buzz with every kept note (Settings): the soft one with the app in front, the iPhone's older buzz otherwise.
@@ -49,15 +49,28 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Unfinished work is taken up again at the next start. Only the iPhone that took the press works on a note; "Try again" takes it over.
 
 ## Player, downloads, feeds
-- Speed 0.8 to 2.5 with the pitch kept; sleep timer 15, 30, 45, 60 minutes or the end of the episode; the queue plays on by itself.
+- Speed 0.8 to 3 in steps of 0.1 with the pitch kept; sleep timer 15, 30, 45, 60 minutes or the end of the episode; the queue plays on by itself.
+- Own speed of a show: switched on in the player ("Only for this show", it takes the speed of the moment) or in Show settings. Then the speed buttons change only this show. Off: it goes with all shows again. Settings › Speed is always the speed of all shows.
+- Jumps: back and ahead each 10, 15, 30, 45 or 60 seconds (15 and 30 at first).
+- Back after a pause: 0, 3, 5 or 10 seconds (3 at first), never before the start nor back into a jumped-over opening. Not after his spoken comment (it carries on where it paused), nor when he moved the line meanwhile.
+- Opening and end of a show: 0 to 5 minutes each, in steps of 5 seconds, in Show settings. An episode begun from its start begins after the opening; it counts as played where the end begins. Too short an episode (less than a minute would be left) is played whole. When he moves into the end himself, it plays to its real end.
+- Chapters come from the first of these that has any: the sound file (mp3 and m4a chapter marks), the feed (`psc:chapter`), the feed's chapter file (`podcast:chapters`), at least three lines of the text that begin with a time. "One back" goes to the start of the running chapter, in its first seconds to the one before.
+- Episode page: title, show, chapters, the text (`content:encoded`, else the description). Only web and mail links open; times jump. The texts of a show's newest 150 episodes are kept on the device, at most 40 000 letters each.
+- Same loudness for every show (on at first): speech is brought to −19 dB, at most 12 dB up or down. The loudness is read from the loaded file; from the internet it is listened for while playing. Peaks are held under the limit.
+- Clearer voices (off at first): below 110 Hz goes, 5 dB more around 2800 Hz, quiet words come up. Measured after the loudness is evened out.
+- Skip silence (off at first): a pause keeps a short rest and the remainder is jumped over. The file is read once and the result kept on the device. Only in the file, never from the internet (its copy may hold other adverts); when the file arrives while he listens and is as long as the internet's copy, playing goes over to it.
+- Speaker: Apple's own list (AirPlay). The name of the speaker stands under the sign while it plays there. On such a speaker a note is kept without asking for a spoken comment.
+- Video podcasts: when a feed also gives the sound alone, that is taken. Else only the sound is played, also with the screen off. Once loaded, the sound is taken out of the file and the picture goes (never of the episode in the player nor of one a note waits for).
+- A bar under an episode (Shows, queue): how far he has listened; none for one not begun or played.
 - It pauses when the headphones leave and for a call.
-- Downloads by themselves only on Wi-Fi: the newest episode of a new show, then up to the number in Settings of newer ones. A tap on Download also uses the mobile network. Played files go after a day.
+- New episodes that come by themselves: the newest episode of a new show, then up to the number in Settings (1, 3, 5, 10) of newer ones. On Wi-Fi always; over the mobile network never (at first), small ones (up to 60 MB; when the feed gives no size, up to an hour), or always. The iPhone's Low Data Mode is respected. A tap on Download, and an episode he plays, use any network. Played files go after a day.
+- A show added by its address has the address as its name until its feed is read.
 - Feeds are read at the start, on pull-down and at most every few hours. Search uses Apple's podcast directory.
 
-## The pages (0.2, after Apple's guidelines)
+## The pages (after Apple's guidelines)
 - iPhone and iPad: Apple's tab bar with Notes, Shows, Queue and Search. The bar gets smaller when he scrolls down (iPhone). Settings opens on top from the gear on Notes and Shows.
 - Small player: in Apple's place (iPhone: above the tab bar; iPad: at the foot), on every page. Cover, title, time left; Pause and Keep. For four seconds after a press it says what the press did; while the podcast listens it says "Say your comment, or wait"; when the episode cannot play it says why. Folded, the message stands in place of the title. With nothing loaded: "Nothing is playing".
-- Player: a page on top, opened from the small player, by "Episode" on a note, or by `-open listen`. Cover, title, time line with gold bars, 15 back / play / 30 ahead, Keep (gold, the one main button), one line, then Speed, Sleep and Queue on one piece of glass. The largest cover that leaves everything on the screen is used; with very large text the page scrolls. The line under Keep shows, in this order: "Say your comment", what the press did, what the player waits for or could not do, the other way to press.
+- Player: a page on top, opened from the small player, by "Episode" on a note, or by `-open listen`. Cover, title, the running chapter with one back and one on (only when there are chapters), time line with gold bars and small gaps where chapters begin (none above 40 chapters), jump back / play / jump ahead, Keep (gold, the one main button), one line, then Speed, Sleep, Speaker, Episode and Queue on one piece of glass. The largest cover that leaves everything on the screen is used; with very large text the page scrolls. The line under Keep shows, in this order: "Say your comment", what the press did, what the player waits for or could not do, the other way to press.
 - Its colour comes from the cover: the strongest colour, darkened until white words can be read on it (at most 0.24 light), never teal (moved to blue); a cover without colour gives a calm grey-blue. It carries no meaning.
 - Notes: by episode, with the show's cover. iPad: the list and the open note side by side. Mac: the same, with the search field above the list; Settings is a window of its own (Command and comma).
 - One note: the episode, the one line, then Play, Copy, PARAGON and Episode (not on the Mac); the words, his comment, his own words. Share is at the top right; behind the three dots: Change the title, Make the words again (iPhone, iPad), Remove.
@@ -72,4 +85,4 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 - No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
 
 ## Start words for pictures and tests (all need `-sample`; on the Mac joined, `-note:first`)
-`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed` · `-look light|dark` · `-empty`.
+`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-look light|dark` · `-empty`.

@@ -21,6 +21,12 @@ final class Downloads {
         var addedAt = Date()
         /// The file could not be opened and was fetched once more already (never in a loop).
         var again: Bool?
+        /// It came by itself and may use the mobile network (Settings: never, small, always).
+        var mobile: Bool?
+        /// Small enough for "small".
+        var small: Bool?
+        /// A video file was looked at: its sound was taken out, or it has no picture.
+        var slim: Bool?
     }
 
     private var states: [String: DownloadState] = [:]
@@ -64,10 +70,33 @@ final class Downloads {
         }
         start()
         measure()
+        watchMobile()
+    }
+
+    /// Settings › mobile network changed, here or on another device: what is on its way by itself follows.
+    private func watchMobile() {
+        let was = store.data.settings.mobileDownloads
+        withObservationTracking { _ = store.data } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.watchMobile()
+                if self.store.data.settings.mobileDownloads != was { self.followMobile() }
+            }
+        }
+    }
+    private func mayUseMobile(small: Bool) -> Bool {
+        switch store.data.settings.mobileDownloads { case .never: false; case .small: small; case .always: true }
+    }
+    private func followMobile() {
+        for (id, e) in entries where e.auto && !e.here && e.failed == nil && (e.mobile ?? false) != mayUseMobile(small: e.small ?? false) {
+            tasks.removeValue(forKey: id)?.cancel()
+            fetch(id: id, audio: e.audio, auto: true, small: e.small ?? false)
+        }
     }
 
     /// True while the list of files could not be read yet: it must not be saved (that would wipe it).
     @ObservationIgnored private var listOutOfReach = false
+    @ObservationIgnored private var isSlimming = false
 
     /// The list as it was written down; what happened since the start (in memory) stays.
     private func takeIn(_ known: [String: Entry]) {
@@ -99,6 +128,7 @@ final class Downloads {
         tasks.removeValue(forKey: episodeID)?.cancel()
         if let e = entries.removeValue(forKey: episodeID) { try? FileManager.default.removeItem(at: Downloads.folder.appendingPathComponent(e.file)) }
         try? FileManager.default.removeItem(at: Downloads.resumeFile(episodeID))
+        SoundReader.forget(episodeID)
         states[episodeID] = nil
         changed()
     }
@@ -130,9 +160,9 @@ final class Downloads {
     /// Told whenever a file arrived, failed or went (the note maker waits for episodes).
     func onChange(_ body: @escaping () -> Void) { listeners.append(body) }
 
-    /// Fetches an episode's file. `auto`: by itself, so on Wi-Fi only; his own tap goes on any network and
-    /// takes over a fetch that is waiting for Wi-Fi.
-    func fetch(id: String, audio: String, auto: Bool) {
+    /// Fetches an episode's file. `auto`: by itself, so on Wi-Fi, and on the mobile network as Settings says; his own tap
+    /// goes on any network and takes over a fetch that is waiting for Wi-Fi.
+    func fetch(id: String, audio: String, auto: Bool, small: Bool = false) {
         guard Engine.plays, let session else { return }
         if states[id] == .here, localFile(for: id) != nil { return }
         if let running = tasks[id] {
@@ -145,18 +175,20 @@ final class Downloads {
             return
         }
         var request = URLRequest(url: url)
-        request.allowsCellularAccess = !auto
-        request.allowsExpensiveNetworkAccess = !auto
+        let mobile = !auto || mayUseMobile(small: small)
+        request.allowsCellularAccess = mobile
+        request.allowsExpensiveNetworkAccess = mobile
+        // The iPhone's Low Data Mode is always respected by what comes by itself.
         request.allowsConstrainedNetworkAccess = !auto
         let resume = Downloads.resumeFile(id)
         let task: URLSessionDownloadTask
         // What was loaded before is carried on with — but only on the same kind of network it was asked for.
-        if let data = try? Data(contentsOf: resume), entries[id]?.auto == auto { task = session.downloadTask(withResumeData: data) }
+        if let data = try? Data(contentsOf: resume), entries[id]?.auto == auto, !auto || (entries[id]?.mobile ?? false) == mobile { task = session.downloadTask(withResumeData: data) }
         else { task = session.downloadTask(with: request) }
         try? FileManager.default.removeItem(at: resume)
         task.taskDescription = id
         tasks[id] = task
-        entries[id] = Entry(file: entries[id]?.file ?? Downloads.fileName(id, address: url, kind: nil), audio: audio, auto: auto, again: entries[id]?.again)
+        entries[id] = Entry(file: entries[id]?.file ?? Downloads.fileName(id, address: url, kind: nil), audio: audio, auto: auto, again: entries[id]?.again, mobile: auto ? mobile : nil, small: auto ? small : nil)
         states[id] = .loading(0)
         task.resume()
         save()
@@ -194,7 +226,7 @@ final class Downloads {
         let played = Set(store.data.episodes.live.filter { $0.showID == show.id && $0.played }.map(\.id))
         for e in AutoDownloads.wanted(episodes, played: played, addedAt: show.addedAt, count: store.data.settings.downloadsPerShow) {
             switch states[e.id] ?? .none {
-            case .none, .failed: fetch(id: e.id, audio: e.audio, auto: true)
+            case .none, .failed: fetch(id: e.id, audio: e.audio, auto: true, small: MobileDownloads.small.allows(bytes: e.bytes, duration: e.duration, isVideo: e.isVideo))
             default: break
             }
         }
@@ -212,6 +244,28 @@ final class Downloads {
             let showGone = store.hasReadSharedFile && store.data.shows[showID]?.isRemoved == true
             let mark = store.data.episode(id)
             if showGone || (mark.map { AutoDownloads.isDone(played: $0.played, lastPlayedAt: $0.lastPlayedAt, now: Date()) } ?? false) { remove(id) }
+        }
+        slimNext()
+    }
+
+    /// A video podcast is only heard: its sound is taken out of the file and the picture goes, which takes far less room.
+    /// One at a time; never the file in the player, nor one a waiting note is cut from.
+    private func slimNext() {
+        guard Engine.plays, !listOutOfReach, !isSlimming else { return }
+        let waiting = Set(store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.map(\.episodeID))
+        func free(_ id: String) -> Bool { !waiting.contains(id) && isInUse?(id) != true }
+        guard let (id, e) = entries.first(where: { id, e in e.here && e.slim != true && ["mp4", "m4v", "mov"].contains((e.file as NSString).pathExtension.lowercased()) && free(id) }) else { return }
+        isSlimming = true
+        let old = Downloads.folder.appendingPathComponent(e.file), name = Engine.fileKey(id) + "-sound.m4a", new = Downloads.folder.appendingPathComponent(name)
+        Task {
+            let done = await VideoSound.takeOut(old, into: new)
+            self.isSlimming = false
+            // Removed, fetched again or taken into the player meanwhile: the video stays as it is, for another time.
+            guard self.entries[id]?.file == e.file, self.entries[id]?.here == true, free(id) else { try? FileManager.default.removeItem(at: new); return }
+            self.entries[id]?.slim = true
+            if done { self.entries[id]?.file = name; try? FileManager.default.removeItem(at: old) }
+            self.save(); self.measure()
+            self.slimNext()
         }
     }
 
@@ -250,7 +304,7 @@ final class Downloads {
             if t.state == .suspended { t.resume() }
         }
         // Written down as loading, but no task any more (the app was swiped away): start it again from what is there.
-        for (id, e) in entries where !e.here && e.failed == nil && tasks[id] == nil { fetch(id: id, audio: e.audio, auto: e.auto) }
+        for (id, e) in entries where !e.here && e.failed == nil && tasks[id] == nil { fetch(id: id, audio: e.audio, auto: e.auto, small: e.small ?? false) }
         tidy()
     }
 
@@ -275,15 +329,17 @@ final class Downloads {
         if let newer = tasks[id], newer.taskIdentifier != taskID { newer.cancel() }
         try? FileManager.default.removeItem(at: Downloads.resumeFile(id))
         tasks[id] = nil
-        e.file = file; e.here = true; e.failed = nil
+        e.file = file; e.here = true; e.failed = nil; e.slim = nil
+        SoundReader.forget(id)
         entries[id] = e
         states[id] = .here
         changed()
+        slimNext()
     }
     private func failed(_ id: String, _ taskID: Int, _ why: String, startAgain: Bool) {
         guard isCurrent(id, taskID), var e = entries[id] else { return }
         tasks[id] = nil
-        if startAgain { fetch(id: id, audio: e.audio, auto: e.auto); return }
+        if startAgain { fetch(id: id, audio: e.audio, auto: e.auto, small: e.small ?? false); return }
         e.failed = why
         entries[id] = e
         states[id] = .failed(why)
@@ -313,7 +369,7 @@ final class Downloads {
         var ext = address?.pathExtension.lowercased() ?? ""
         if !known.contains(ext) {
             let k = (kind ?? "").lowercased()
-            ext = k.contains("mp4") || k.contains("m4a") || k.contains("aac") ? "m4a" : k.contains("wav") ? "wav" : k.contains("ogg") ? "ogg" : "mp3"
+            ext = k.hasPrefix("video") ? (k.contains("quicktime") ? "mov" : "mp4") : k.contains("mp4") || k.contains("m4a") || k.contains("aac") ? "m4a" : k.contains("wav") ? "wav" : k.contains("ogg") ? "ogg" : "mp3"
         }
         return Engine.fileKey(id) + "." + ext
     }

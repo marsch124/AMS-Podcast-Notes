@@ -11,7 +11,7 @@ struct PracticeScreen: View {
 
     private struct Row: Identifiable { let press: PracticePress, symbol, title, detail: String; var id: String { press.rawValue } }
     private var rows: [Row] {
-        let double = store.data.settings.doubleKeeps, keeps = "Keeps a note", jumps = "Jumps 30 seconds ahead"
+        let double = store.data.settings.doubleKeeps, keeps = "Keeps a note", jumps = "Jumps \(store.data.settings.jumpAhead) seconds ahead"
         return [
             Row(press: .previous, symbol: "3.circle.fill", title: "Triple press, or back on the watch", detail: double ? jumps : keeps),
             Row(press: .next, symbol: "2.circle.fill", title: "Double press, or skip on the watch", detail: double ? keeps : jumps),

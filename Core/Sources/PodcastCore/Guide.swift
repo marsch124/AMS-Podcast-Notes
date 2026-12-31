@@ -3,7 +3,7 @@ import Foundation
 // "How it works" as data, so a test can check it (one picture and 2 to 5 short sentences a part). A line describes
 // only what is on a screen in this version.
 public enum Guide {
-    public static let appVersion = "0.3"
+    public static let appVersion = "0.4"
     public struct Sign: Sendable, Equatable, Identifiable { public let id, symbol: String; public let paint: Paint.Pair; public let name, meaning: String }
     /// A numbered circle on a picture, in points of the picture.
     public struct Mark: Sendable, Equatable { public let n: Int; public let x, y: Double }
@@ -29,11 +29,23 @@ public enum Guide {
             n(2, "Play or pause."),
             n(3, "Keep the last half minute from any page."),
         ]),
-        Part(id: "player", title: "The player", symbol: "play.circle.fill", paint: Paint.listen, picture: "player", marks: [Mark(n: 1, x: 14, y: 501), Mark(n: 2, x: 14, y: 628), Mark(n: 3, x: 14, y: 745)], lines: [
-            n(1, "Drag the line to move; a gold bar shows where you kept a note."),
-            n(2, "Keep is the main button."),
-            n(3, "Speed, sleep timer and queue."),
+        Part(id: "player", title: "The player", symbol: "play.circle.fill", paint: Paint.listen, picture: "player", marks: [Mark(n: 1, x: 14, y: 482), Mark(n: 2, x: 14, y: 512), Mark(n: 3, x: 14, y: 640), Mark(n: 4, x: 14, y: 745)], lines: [
+            n(1, "The chapter that plays; tap its name for all chapters."),
+            n(2, "Drag the line to move; a gold bar shows where you kept a note."),
+            n(3, "Keep is the main button."),
+            n(4, "Speed and sound, sleep timer, speaker, the episode’s page, queue."),
             l("Pull the page down to close it; the podcast plays on."),
+        ]),
+        Part(id: "speed", title: "Speed and sound", symbol: "waveform", paint: Paint.shows, picture: "speed", marks: [Mark(n: 1, x: 14, y: 70), Mark(n: 2, x: 14, y: 143), Mark(n: 3, x: 14, y: 187)], lines: [
+            n(1, "Tap a speed, or go a tenth slower or faster."),
+            n(2, "Only for this show: the other shows keep their speed."),
+            n(3, "Skip silence saves time; it needs the episode on the iPhone."),
+            l("Clearer voices helps in traffic and wind."),
+        ]),
+        Part(id: "episode", title: "Chapters and text", symbol: "text.alignleft", paint: Paint.listen, picture: "episode", marks: [Mark(n: 1, x: 14, y: 218), Mark(n: 2, x: 14, y: 590)], lines: [
+            n(1, "Tap a chapter to go there; the one that plays is blue."),
+            n(2, "Tap a time to go there, or a link to open it."),
+            l("Not every show gives chapters."),
         ]),
         Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 14, y: 97), Mark(n: 2, x: 16, y: 163)], lines: [
             n(1, "Notes stand under their episode; the episode with the newest note is on top."),
@@ -54,7 +66,7 @@ public enum Guide {
             n(1, "Press + to add a show by its name."),
             n(2, "Tap a show, then an episode, and it plays."),
             l("Swipe or hold an episode to put it in the queue."),
-            l("New episodes download by themselves on Wi-Fi."),
+            l("Show settings: its own speed, and jumping over its opening and end."),
         ]),
         Part(id: "queue", title: "Queue", symbol: "list.bullet", paint: Paint.shows, picture: "queue", marks: [Mark(n: 1, x: 384, y: 130)], lines: [
             n(1, "Hold the three lines and drag to change the order."),
@@ -72,6 +84,9 @@ public enum Guide {
     public static let signs: [Sign] = [
         Sign(id: "kept", symbol: "bookmark.fill", paint: Paint.keep, name: "Gold bookmark", meaning: "Keep a note, or a note was kept; a number says how many"),
         Sign(id: "bar", symbol: "bookmark.fill", paint: Paint.keep, name: "Small gold bar on the time line", meaning: "A note was kept at this moment"),
+        Sign(id: "gap", symbol: "ellipsis", paint: Paint.listen, name: "Small gap in the time line", meaning: "A chapter begins here"),
+        Sign(id: "heard", symbol: "minus", paint: Paint.shows, name: "Bar under an episode", meaning: "How far you have listened"),
+        Sign(id: "speaker", symbol: "airplay.audio", paint: Paint.listen, name: "Triangle with rings", meaning: "Choose the speaker; its name stands there while it plays"),
         Sign(id: "here", symbol: "arrow.down.circle.fill", paint: Paint.shows, name: "Filled circle with an arrow", meaning: "The episode is on this iPhone"),
         Sign(id: "nothere", symbol: "arrow.down.circle", paint: Paint.shows, name: "Pale circle with an arrow", meaning: "Not on this iPhone; it plays over the internet"),
         Sign(id: "loading", symbol: "circle.dotted", paint: Paint.shows, name: "Ring that fills", meaning: "The episode is loading"),

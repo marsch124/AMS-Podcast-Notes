@@ -137,6 +137,17 @@ struct DownloadMark: View {
     }
 }
 
+/// How far he has listened: a short bar under an episode he has started.
+struct HeardBar: View {
+    var part: Double
+    var body: some View {
+        Capsule().fill(.quaternary).frame(maxWidth: 160).frame(height: 4)
+            .overlay(alignment: .leading) { GeometryReader { g in Capsule().fill(Theme.shows).frame(width: max(4, g.size.width * min(1, max(0, part)))) } }
+            .padding(.vertical, 2)
+            .accessibilityElement().accessibilityLabel("Heard \(Int((part * 100).rounded())) percent").accessibilityIdentifier("heard-bar")
+    }
+}
+
 /// The gold bookmark with a number: so many notes were kept in this episode.
 struct KeptCount: View {
     var n: Int

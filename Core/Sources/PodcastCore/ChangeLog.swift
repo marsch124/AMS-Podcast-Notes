@@ -7,6 +7,29 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 }
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
+        ChangeEntry(version: "0.4", date: "31 Dec 2026", new: [
+            "Skip silence: the pauses between the words get short, so an hour takes less time. It works once the episode is on the iPhone.",
+            "Clearer voices: rumble goes, voices come forward and quiet words get louder. For traffic and wind.",
+            "The same loudness for every show. This is on from the start; Settings can switch it off.",
+            "A show can have its own speed. Switch on “Only for this show” in the player, or open Show settings.",
+            "Jump over the opening and the end of a show, up to 5 minutes each, in Show settings.",
+            "Chapters: the player shows which one plays, with one back and one on. The time line has a small gap where a chapter begins.",
+            "Episode, in the player: all chapters and the text of the episode. Links open, and a time in the text jumps there.",
+            "Speaker, in the player: play on the kitchen speaker or another AirPlay speaker.",
+            "After a pause the podcast goes on 3 seconds earlier. Settings: 0, 3, 5 or 10.",
+            "Choose the jumps back and ahead: 10, 15, 30, 45 or 60 seconds.",
+            "A bar under an episode shows how far you have listened, in Shows and in the queue.",
+            "Speed goes up to 3.",
+            "A video podcast plays as sound, also with the screen off. Once loaded, only its sound is kept on the iPhone.",
+            "New episodes over the mobile network: never, small ones, or always. An episode you tap comes over any network, as before.",
+        ], changed: [
+            "Speed goes from 0.8 to 3. Before, it stopped at 2.5.",
+            "The foot of the player has Speed, Sleep, Speaker, Episode and Queue. Before: Speed, Sleep and Queue.",
+            "The other press on the AirPods jumps as far as you chose. Before, it was always 30 seconds.",
+            "Settings has a part Sound, and Storage is now called Downloads.",
+        ], fixed: [
+            "A show added by its address takes its real name. Before, it kept the address as its name.",
+        ]),
         ChangeEntry(version: "0.3", date: "31 Dec 2026", new: [
             "Press again within 5 seconds and the note begins half a minute earlier. Each further press adds another half minute.",
             "A note begins where the sentence begins and ends where the sentence ends.",

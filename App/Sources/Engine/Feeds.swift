@@ -28,8 +28,8 @@ final class Feeds {
     /// What the server said last time, so that an unchanged feed is not sent again.
     @ObservationIgnored private var marks: [String: Mark] = [:]
     private struct Mark: Codable, Sendable { var etag: String?; var modified: String?; var readAt: Date?; var reads: Int? }
-    /// Raised when a feed's list holds something new (2 = the shows' own transcripts): every feed is then read afresh once.
-    private static let reads = 2
+    /// Raised when a feed's list holds something new (2 = the shows' own transcripts, 3 = chapters and texts): every feed is then read afresh once.
+    private static let reads = 3
 
     private let store: Store
     private let downloads: Downloads
@@ -37,6 +37,11 @@ final class Feeds {
     private nonisolated static var folder: URL { Engine.folder("Feeds") }
     private nonisolated static var marksURL: URL { folder.appendingPathComponent("marks.json") }
     private nonisolated static func listURL(_ showID: String) -> URL { folder.appendingPathComponent(showID + ".json") }
+    private nonisolated static func textsURL(_ showID: String) -> URL { folder.appendingPathComponent(showID + ".texts.json") }
+    /// The episode's text as its feed writes it, from this device; nil when there is none. Read only when he opens it.
+    nonisolated static func text(showID: String, key: String) async -> String? {
+        await Task.detached(priority: .userInitiated) { LocalFile.read([String: String].self, textsURL(showID))?[key] }.value
+    }
     private nonisolated static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 25
@@ -90,8 +95,10 @@ final class Feeds {
             setList(list, for: show.id)
             marks[show.id] = Mark(etag: etag, modified: modified, readAt: Date(), reads: Feeds.reads)
             LocalFile.write(list, to: Feeds.listURL(show.id))
+            LocalFile.write(feed.texts, to: Feeds.textsURL(show.id))
             store.fillShow(show.id) { s in
-                if s.title.trimmed.isEmpty, !feed.title.isEmpty { s.title = feed.title }
+                // Added by its address: until the feed is read, the address stands in for the name.
+                if s.title.trimmed.isEmpty || s.title == URL(string: Feed.addresses(s.feed).first ?? "")?.host, !feed.title.isEmpty { s.title = feed.title }
                 if !feed.author.isEmpty { s.author = feed.author }
                 if !feed.artwork.isEmpty { s.artwork = feed.artwork }
                 if !feed.language.isEmpty { s.language = feed.language }

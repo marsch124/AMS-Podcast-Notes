@@ -39,6 +39,13 @@ public enum Sample {
         }
     }
 
+    /// An episode's text, as a feed writes it. The newest episode of the first show names its chapters by their times.
+    public static func text(for e: FeedEpisode?) -> String {
+        guard let e else { return "" }
+        guard e.key == "sample-\(morning.id)-48" else { return "<p>\(e.about)</p>" }
+        return "<p>\(e.about)</p><p>00:00 Hello, and a full kettle<br>05:40 What a routine is for<br>14:20 The worst day test<br>21:05 Two minutes are enough<br>31:30 Planning the restart<br>38:10 Your letters</p><p>Tove Halden’s book: <a href=\"https://www.example.com/quiet-kiln\">The Quiet Kiln</a></p><p>Write to us: <a href=\"mailto:desk@example.com\">desk@example.com</a></p>"
+    }
+
     public static func library() -> Library {
         let m = feedEpisodes(for: morning), s = feedEpisodes(for: miles), k = feedEpisodes(for: kvall), w = feedEpisodes(for: werkbank)
         func mark(_ e: FeedEpisode, at position: Double = 0, played: Bool = false, last: Date? = nil) -> EpisodeMark {

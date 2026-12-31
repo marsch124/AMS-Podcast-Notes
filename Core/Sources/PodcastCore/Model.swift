@@ -65,21 +65,28 @@ public struct Show: Record, Sendable {
     /// New episodes of this show are fetched by themselves.
     public var downloadsBySelf: Bool
     public var addedAt: Date
+    // Since 0.4.
+    /// Its own speed; nil = the speed of all shows.
+    public var speed: Double?
+    /// So many seconds of its opening and of its end are jumped over.
+    public var skipStart: Double
+    public var skipEnd: Double
 
     /// The same show added on two devices is ONE show: its id comes from its feed address.
     public static func id(forFeed feed: String) -> String { "show_" + shortHash(Feed.normal(feed)) }
 
     public init(title: String, author: String = "", feed: String, artwork: String = "", language: String = "", downloadsBySelf: Bool = true, now: Date = .stamp) {
         id = Show.id(forFeed: feed); changedAt = now; addedAt = now
-        self.title = title; self.author = author; self.feed = feed; self.artwork = artwork; self.language = language; self.downloadsBySelf = downloadsBySelf
+        self.title = title; self.author = author; self.feed = feed; self.artwork = artwork; self.language = language; self.downloadsBySelf = downloadsBySelf; skipStart = 0; skipEnd = 0
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, changedAt, removedAt, putBackAt, title, author, feed, artwork, language, downloadsBySelf, addedAt }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, changedAt, removedAt, putBackAt, title, author, feed, artwork, language, downloadsBySelf, addedAt, speed, skipStart, skipEnd }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         changedAt = try c.get(.changedAt, Date(timeIntervalSince1970: 0)); removedAt = try c.opt(.removedAt); putBackAt = try c.opt(.putBackAt)
         title = try c.get(.title, ""); author = try c.get(.author, ""); feed = try c.get(.feed, ""); artwork = try c.get(.artwork, "")
         language = try c.get(.language, ""); downloadsBySelf = try c.get(.downloadsBySelf, true); addedAt = try c.get(.addedAt, changedAt)
+        speed = try c.opt(.speed); skipStart = try c.get(.skipStart, 0); skipEnd = try c.get(.skipEnd, 0)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -87,6 +94,7 @@ public struct Show: Record, Sendable {
         try c.encode(id, forKey: .id); try c.encode(changedAt, forKey: .changedAt); try c.encodeIfPresent(removedAt, forKey: .removedAt); try c.encodeIfPresent(putBackAt, forKey: .putBackAt)
         try c.encode(title, forKey: .title); try c.encode(author, forKey: .author); try c.encode(feed, forKey: .feed); try c.encode(artwork, forKey: .artwork)
         try c.encode(language, forKey: .language); try c.encode(downloadsBySelf, forKey: .downloadsBySelf); try c.encode(addedAt, forKey: .addedAt)
+        try c.encodeIfPresent(speed, forKey: .speed); if skipStart > 0 { try c.encode(skipStart, forKey: .skipStart) }; if skipEnd > 0 { try c.encode(skipEnd, forKey: .skipEnd) }
         try e.write(extra)
     }
     /// The first part of the language, lower case: "sv" for "sv-SE".
@@ -449,7 +457,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var extra: Extra = [:]
     public var secondsBefore: Double
     public var secondsAfter: Double
-    /// 0.8 … 2.5.
+    /// 0.8 … 3: the speed of every show without one of its own.
     public var speed: Double
     /// A voice says "Kept".
     public var sayKept: Bool
@@ -464,12 +472,25 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var buzz: Bool
     /// Which press keeps: false = triple press (the watch's back button) keeps and double press (the skip button) jumps; true = the other way round.
     public var doubleKeeps: Bool
+    // Since 0.4.
+    /// How far the two jump buttons go, in seconds (`Jump.choices`).
+    public var jumpBack: Int
+    public var jumpAhead: Int
+    /// After a pause the podcast starts so many seconds earlier.
+    public var stepBack: Int
+    public var skipSilence: Bool
+    public var clearVoices: Bool
+    public var sameLoudness: Bool
+    /// `MobileDownloads`; a word a newer version adds counts as "never" here and stays in the file.
+    public var mobile: String
+    public var mobileDownloads: MobileDownloads { MobileDownloads(rawValue: mobile) ?? .never }
 
-    public static let speeds: ClosedRange<Double> = 0.8...2.5
+    public static let speeds: ClosedRange<Double> = 0.8...3
     public init(now: Date = Date(timeIntervalSince1970: 0)) {
         changedAt = now; secondsBefore = 30; secondsAfter = 15; speed = 1; sayKept = true; askComment = true; downloadsPerShow = 3; sleepMinutes = 30; buzz = true; doubleKeeps = false
+        jumpBack = 15; jumpAhead = 30; stepBack = 3; skipSilence = false; clearVoices = false; sameLoudness = true; mobile = MobileDownloads.never.rawValue
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps }
+    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps, jumpBack, jumpAhead, stepBack, skipSilence, clearVoices, sameLoudness, mobile }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self), std = AppSettings()
         changedAt = try c.get(.changedAt, std.changedAt)
@@ -477,6 +498,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         speed = try c.get(.speed, std.speed); sayKept = try c.get(.sayKept, std.sayKept); askComment = try c.get(.askComment, std.askComment)
         downloadsPerShow = try c.get(.downloadsPerShow, std.downloadsPerShow); sleepMinutes = try c.get(.sleepMinutes, std.sleepMinutes)
         buzz = try c.get(.buzz, std.buzz); doubleKeeps = try c.get(.doubleKeeps, std.doubleKeeps)
+        jumpBack = Jump.tidy(try c.get(.jumpBack, std.jumpBack)); jumpAhead = Jump.tidy(try c.get(.jumpAhead, std.jumpAhead)); stepBack = try c.get(.stepBack, std.stepBack)
+        skipSilence = try c.get(.skipSilence, std.skipSilence); clearVoices = try c.get(.clearVoices, std.clearVoices); sameLoudness = try c.get(.sameLoudness, std.sameLoudness)
+        mobile = try c.get(.mobile, std.mobile)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -485,9 +509,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
         try c.encode(speed, forKey: .speed); try c.encode(sayKept, forKey: .sayKept); try c.encode(askComment, forKey: .askComment)
         try c.encode(downloadsPerShow, forKey: .downloadsPerShow); try c.encode(sleepMinutes, forKey: .sleepMinutes)
         try c.encode(buzz, forKey: .buzz); try c.encode(doubleKeeps, forKey: .doubleKeeps)
+        try c.encode(jumpBack, forKey: .jumpBack); try c.encode(jumpAhead, forKey: .jumpAhead); try c.encode(stepBack, forKey: .stepBack)
+        try c.encode(skipSilence, forKey: .skipSilence); try c.encode(clearVoices, forKey: .clearVoices); try c.encode(sameLoudness, forKey: .sameLoudness); try c.encode(mobile, forKey: .mobile)
         try e.write(extra)
     }
-    /// A speed he can really have: inside 0.8 … 2.5, in steps of 0.1.
+    /// A speed he can really have: inside 0.8 … 3, in steps of 0.1.
     public static func speed(_ wanted: Double) -> Double { (min(max(wanted, speeds.lowerBound), speeds.upperBound) * 10).rounded() / 10 }
 }
 
@@ -495,7 +521,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
 public struct Library: Codable, Equatable, Sendable {
     /// Raised by one whenever a stored field is added.
-    public static let currentFormat = 2
+    public static let currentFormat = 3
     /// The oldest format whose meaning this version still writes.
     public static let leastFormat = 1
     public var format: Int
@@ -557,6 +583,8 @@ public struct Library: Codable, Equatable, Sendable {
     public func episode(_ id: String) -> EpisodeMark? { episodes[id].flatMap { $0.isRemoved ? nil : $0 } }
     public func note(_ id: String) -> Note? { notes[id].flatMap { $0.isRemoved ? nil : $0 } }
     public var liveNotes: [Note] { notes.live }
+    /// The speed a show plays at: its own, else the one of all shows.
+    public func speed(forShow id: String?) -> Double { AppSettings.speed(id.flatMap { show($0)?.speed } ?? settings.speed) }
     /// The queue's episodes that are known, in order.
     public var queued: [EpisodeMark] { queue.ids.compactMap { episode($0) } }
     /// Started and not finished, the one played last first: "carry on".
