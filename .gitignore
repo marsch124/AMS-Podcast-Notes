@@ -1,0 +1,14 @@
+*.xcodeproj/
+build/
+.build/
+Core/.build/
+DerivedData/
+.DS_Store
+xcuserdata/
+build-*/
+# His real shows and notes never come here.
+library.json
+library-local.json
+Bring in*.json
+Brought in*.json
+Clips/
