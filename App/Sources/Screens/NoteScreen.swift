@@ -35,7 +35,71 @@ struct NoteScreen: View {
         .screenID("note-screen")
     }
 
-    private func page(_ note: Note) -> some View {
+    @ViewBuilder private func page(_ note: Note) -> some View {
+        #if os(iOS)
+        if titled { applePage(note) } else { widePage(note) }
+        #else
+        widePage(note)
+        #endif
+    }
+
+    #if os(iOS)
+    /// iPhone: Apple's grouped list. On top the episode it is from, then its line, the four things to do with it, and the words.
+    private func applePage(_ note: Note) -> some View {
+        let playing = clips.isPlaying(note) && !clips.isPlayingComment
+        return List {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        Artwork(seed: note.showTitle, size: 52)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(note.episodeTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+                            Text(note.showTitle + " · " + TimeText.text(note.from)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Text(note.firstLine ?? "Note at " + TimeText.text(note.from)).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("note-heading")
+                    HStack(spacing: 8) {
+                        tile(playing ? "Stop" : "Play", playing ? "stop.fill" : "play.fill", Theme.listen) { if playing { clips.stop() } else { clips.play(note) } }.accessibilityIdentifier("note-play")
+                        tile("Copy", "doc.on.doc.fill", Theme.note) { Clipboard.copy(ShareText.text(note)); store.say("Copied") }.accessibilityIdentifier("note-copy")
+                        tile("PARAGON", "arrow.up.forward.app.fill", Theme.note) { toParagon(note) }.accessibilityIdentifier("note-paragon")
+                        tile("Episode", "headphones", Theme.note) { openEpisode(note); desk.showsPlayer = true }.accessibilityIdentifier("note-open-episode")
+                    }
+                }
+                .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)).listRowBackground(Color.clear)
+            }
+            Section("The words") {
+                if !note.words.trimmed.isEmpty { Text(note.words).textSelection(.enabled).accessibilityIdentifier("note-words-text") }
+                if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
+                if canTryAgain(note) { Button("Try again", systemImage: "arrow.clockwise") { noteMaker.retry(note.id) } }
+            }
+            if !note.comment.trimmed.isEmpty { Section("What I said") { Text(note.comment).textSelection(.enabled) } }
+            Section("My own words") {
+                if !note.ownWords.trimmed.isEmpty { Text(note.ownWords).textSelection(.enabled) }
+                Button(note.ownWords.trimmed.isEmpty ? "Write" : "Change", systemImage: "square.and.pencil") { editing = true }.accessibilityIdentifier("note-own-edit")
+            }
+        }
+        .headerProminence(.increased).contentMargins(.top, 4, for: .scrollContent).listSectionSpacing(.compact)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { ShareLink(item: ShareText.text(note)) }
+            ToolbarItem(placement: .primaryAction) {
+                Menu { Button("Remove", systemImage: "trash") { asksRemove = true } } label: { Label("More", systemImage: "ellipsis") }
+            }
+        }
+        .tint(Theme.note)
+    }
+    /// One thing to do with the note: its symbol over its word, four of the same width.
+    private func tile(_ word: String, _ symbol: String, _ colour: Color, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            VStack(spacing: 3) { Image(systemName: symbol).font(.title3).frame(height: 24); Text(word).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8) }
+                .foregroundStyle(Theme.ink(colour, scheme)).frame(maxWidth: .infinity, minHeight: 56)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
+
+    private func widePage(_ note: Note) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {

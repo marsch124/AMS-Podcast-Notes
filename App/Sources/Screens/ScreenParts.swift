@@ -14,6 +14,7 @@ import AppKit
 struct Artwork: View {
     var address: String = ""
     var url: URL? = nil
+    var seed: String = ""
     var size: CGFloat
     var colour: Color = Theme.listen
     @State private var picture: CGImage?
@@ -35,8 +36,8 @@ struct Artwork: View {
     }
     private var blank: some View {
         ZStack {
-            Rectangle().fill(colour.gradient)
-            Image(systemName: "mic.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+            Rectangle().fill((seed.isEmpty ? colour : Cover.colour(seed)).gradient)
+            Image(systemName: seed.isEmpty ? "mic.fill" : Cover.symbol(seed)).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
         }
     }
 }
@@ -197,12 +198,22 @@ extension View {
     /// The mini player above the tab bar, while something is loaded in the player. iPhone and iPad only.
     @ViewBuilder func miniPlayer() -> some View {
         #if os(iOS)
-        safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() }
+        modifier(WideMiniPlayer())
         #else
         self
         #endif
     }
 }
+
+#if os(iOS)
+/// iPhone: the glass above the tab bar holds the small player. iPad keeps the bar at the foot.
+private struct WideMiniPlayer: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var width
+    func body(content: Content) -> some View {
+        if width == .compact { content } else { content.safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() } }
+    }
+}
+#endif
 
 /// What is playing, on Notes, Shows and Queue: the title (a tap opens Listen), play or pause, and a small gold Keep.
 struct MiniPlayerBar: View {

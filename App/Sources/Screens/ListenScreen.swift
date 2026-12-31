@@ -147,6 +147,7 @@ struct TimeLine: View {
     var position: Double
     var duration: Double
     var marks: [Double]
+    var onColour = false
     var seek: (Double) -> Void
     @State private var dragged: Double?
     @Environment(\.colorScheme) private var scheme
@@ -158,15 +159,15 @@ struct TimeLine: View {
                 let w = max(1, geo.size.width)
                 let part = duration > 0 ? min(1, max(0, at / duration)) : 0
                 ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary).frame(height: 4)
-                    Capsule().fill(Theme.listen).frame(width: w * part, height: 4)
+                    Capsule().fill(onColour ? AnyShapeStyle(.white.opacity(0.3)) : AnyShapeStyle(.quaternary)).frame(height: onColour ? 6 : 4)
+                    Capsule().fill(onColour ? .white : Theme.listen).frame(width: w * part, height: onColour ? 6 : 4)
                     if duration > 0 {
                         ForEach(Array(marks.enumerated()), id: \.offset) { _, t in
-                            RoundedRectangle(cornerRadius: 1.5).fill(Theme.keep).frame(width: 3, height: 12)
+                            RoundedRectangle(cornerRadius: 1.5).fill(onColour ? Color.yellow : Theme.keep).frame(width: 3, height: onColour ? 14 : 12)
                                 .offset(x: (w - 3) * min(1, max(0, t / duration)))
                         }
                     }
-                    Circle().fill(Theme.listen).frame(width: 12, height: 12).offset(x: (w - 12) * part)
+                    Circle().fill(onColour ? .white : Theme.listen).frame(width: 12, height: 12).offset(x: (w - 12) * part)
                 }
                 .frame(width: w, height: 26).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)

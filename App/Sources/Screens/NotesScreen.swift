@@ -35,7 +35,8 @@ struct NotesScreen: View {
 
     private var narrow: some View {
         NavigationStack(path: $path) {
-            list.navigationTitle("Notes").inlineTitle()
+            list.navigationTitle("Notes")
+                .toolbar { ToolbarItem(placement: .primaryAction) { Button { desk.showsSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings") } }
                 .navigationDestination(for: String.self) { id in NoteScreen(noteID: id) { path.removeAll() } }
         }
         .miniPlayer()
@@ -85,22 +86,25 @@ struct NotesScreen: View {
             if all.isEmpty {
                 empty
             } else if shown.isEmpty {
-                Text("No note has these words.").foregroundStyle(.secondary).tightRow().accessibilityIdentifier("notes-none-found")
+                Text("No note has these words.").foregroundStyle(.secondary).accessibilityIdentifier("notes-none-found")
             }
             ForEach(shown) { group in
                 Section {
                     ForEach(group.notes) { note in row(note) }
                 } header: {
+                    HStack(spacing: 10) {
+                    Artwork(seed: group.showTitle, size: 36)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(group.episodeTitle).font(.headline).foregroundStyle(Theme.ink(Theme.notes, scheme)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                        Text(group.episodeTitle).font(.headline).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(1).accessibilityAddTraits(.isHeader)
                         Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).quietDetail().lineLimit(1)
+                    }
                     }
                     .textCase(nil).accessibilityIdentifier("notes-group-\(group.id)")
                 }
             }
         }
-        .compactSections()
-        .safeAreaInset(edge: .top, spacing: 0) { if !all.isEmpty { searchBar(found: found, total: all.count) } }
+        
+        .safeAreaInset(edge: .top, spacing: 0) { if !all.isEmpty, isWide { searchBar(found: found, total: all.count) } }
     }
 
     private func searchBar(found: Int, total: Int) -> some View {
@@ -138,12 +142,12 @@ struct NotesScreen: View {
         if isWide {
             let isChosen = (chosen ?? groups.first?.notes.first?.id) == note.id
             Button { chosen = note.id } label: { words }
-                .buttonStyle(.plain).tightRow()
+                .buttonStyle(.plain)
                 .listRowBackground(isChosen ? Theme.wash(Theme.notes, scheme) : nil)
                 .accessibilityAddTraits(isChosen ? .isSelected : [])
                 .accessibilityIdentifier("note-\(note.id)")
         } else {
-            NavigationLink(value: note.id) { words }.tightRow().accessibilityIdentifier("note-\(note.id)")
+            NavigationLink(value: note.id) { words }.accessibilityIdentifier("note-\(note.id)")
         }
     }
 
@@ -158,7 +162,7 @@ struct NotesScreen: View {
             Text("The last half minute lands here as a note.").font(.subheadline).foregroundStyle(.secondary)
             #endif
         }
-        .tightRow().accessibilityElement(children: .combine).accessibilityIdentifier("notes-empty")
+        .accessibilityElement(children: .combine).accessibilityIdentifier("notes-empty")
     }
 }
 

@@ -37,8 +37,8 @@ struct QueueScreen: View {
                     }
                 }
             }
-            .compactSections()
-            .navigationTitle("Queue").inlineTitle()
+            
+            .navigationTitle("Queue")
         }
         .miniPlayer()
         .screenID("queue-screen")
@@ -50,7 +50,7 @@ struct QueueScreen: View {
         let show = store.data.show(e.showID)
         return Button { play(e) } label: {
             HStack(spacing: 8) {
-                Artwork(address: show?.artwork ?? "", size: 36, colour: Theme.shows)
+                Artwork(address: show?.artwork ?? "", seed: show?.title ?? "", size: 48)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.title).lineLimit(2)
                     Text([show?.title ?? "", e.position > 0 && e.duration > e.position ? TimeText.length(left(e)) + " left" : e.duration > 0 ? TimeText.length(e.duration) : ""]
@@ -66,7 +66,7 @@ struct QueueScreen: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).tightRow()
+        .buttonStyle(.plain)
         .accessibilityIdentifier("queue-\(e.id)")
         .swipeActions(edge: .trailing) {
             Button("Take out") { store.queueRemove(e.id) }.tint(Theme.settings)
@@ -89,6 +89,6 @@ struct QueueScreen: View {
             Text("Open a show, then swipe or hold an episode: Add to queue.").font(.subheadline).foregroundStyle(.secondary)
             Button { desk.part = .shows } label: { Label("Go to Shows", systemImage: Part.shows.symbol) }.mainButton(Theme.shows).accessibilityIdentifier("queue-to-shows")
         }
-        .tightRow().accessibilityElement(children: .contain).accessibilityIdentifier("queue-empty")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("queue-empty")
     }
 }

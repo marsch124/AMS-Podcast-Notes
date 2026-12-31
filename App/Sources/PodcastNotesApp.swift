@@ -90,6 +90,9 @@ final class Desk {
     var openNoteID: String?
     /// Settings as a page on top (the iPhone's gear).
     var showsSettings = false
+    /// The player as a page on top (iPhone).
+    var showsPlayer = false
+    var tab = "notes"
 
     init() {
         let wanted = LaunchArg.value("-open").flatMap { Part(rawValue: $0) }
@@ -173,12 +176,24 @@ struct RootView: View {
     }
 
     private var tabs: some View {
+        #if os(iOS)
         @Bindable var desk = desk
-        return TabView(selection: $desk.part) {
-            ForEach(Part.tabs) { p in
-                Tab(p.title, systemImage: p.symbol, value: p) { page(p) }.accessibilityIdentifier(p.id)
-            }
+        return TabView(selection: $desk.tab) {
+            Tab("Notes", systemImage: "note.text", value: "notes") { NotesScreen() }
+            Tab("Shows", systemImage: "square.stack", value: "shows") { ShowsScreen() }
+            Tab("Queue", systemImage: "list.bullet", value: "queue") { QueueScreen() }
+            Tab(value: "search", role: .search) { SearchScreen() }
         }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory { SmallPlayer() }
+        .sheet(isPresented: $desk.showsPlayer) { PlayerSheet().testLook() }
+        // The parts of the app still say "open Listen": on the iPhone that is the player on top.
+        .onChange(of: desk.part, initial: true) { _, p in
+            if p == .listen { if LaunchArg.value("-open") == "listen" || desk.showsPlayer { desk.showsPlayer = true }; desk.part = .notes } else if p != .settings { desk.tab = p.rawValue }
+        }
+        #else
+        return EmptyView()
+        #endif
     }
 
     private var sidebar: some View {

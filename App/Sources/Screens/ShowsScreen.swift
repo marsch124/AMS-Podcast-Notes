@@ -16,23 +16,23 @@ struct ShowsScreen: View {
         NavigationStack(path: $path) {
             List {
                 StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                if let problem = feeds.lastProblem { ProblemLine(text: problem, id: "shows-problem").tightRow() }
+                if let problem = feeds.lastProblem { ProblemLine(text: problem, id: "shows-problem") }
                 let shows = store.data.liveShows
                 if shows.isEmpty {
                     empty
                 } else {
                     Section {
                         ForEach(shows) { show in
-                            NavigationLink(value: show.id) { ShowRow(show: show) }.tightRow().accessibilityIdentifier("show-\(show.id)")
+                            NavigationLink(value: show.id) { ShowRow(show: show) }.accessibilityIdentifier("show-\(show.id)")
                         }
                     } footer: {
                         Text(feeds.isRefreshing ? "Looking for new episodes …" : "Pull down to look for new episodes.").accessibilityIdentifier("shows-hint")
                     }
                 }
             }
-            .compactSections()
+            
             .refreshable { await feeds.refreshAll() }
-            .navigationTitle("Shows").inlineTitle()
+            .navigationTitle("Shows")
             .navigationDestination(for: String.self) { id in ShowPage(showID: id) { path.removeAll() } }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -64,7 +64,7 @@ struct ShowsScreen: View {
             Text("Add a show by its name, or paste its feed address.").font(.subheadline).foregroundStyle(.secondary)
             Button { adding = true } label: { Label("Add a show", systemImage: "plus") }.mainButton(Theme.shows).accessibilityIdentifier("shows-empty-add")
         }
-        .tightRow().accessibilityElement(children: .contain).accessibilityIdentifier("shows-empty")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("shows-empty")
     }
 }
 
@@ -77,7 +77,7 @@ struct ShowRow: View {
         let list = feeds.episodes(for: show)
         let new = ShowLine.newCount(list, addedAt: show.addedAt) { store.data.episode($0) }
         HStack(spacing: 8) {
-            Artwork(address: show.artwork, size: 44, colour: Theme.shows)
+            Artwork(address: show.artwork, seed: show.title, size: 56)
             VStack(alignment: .leading, spacing: 1) {
                 Text(show.title).lineLimit(1)
                 if feeds.problem(for: show) != nil {
@@ -133,13 +133,13 @@ struct ShowPage: View {
                     Button { setting = true } label: { Label("Show settings", systemImage: "slider.horizontal.3") }
                         .buttonStyle(SoftButton(colour: Theme.shows)).fixedSize().accessibilityIdentifier("show-settings")
                 }
-                .tightRow()
-                if let problem = feeds.problem(for: show) { ProblemLine(text: problem, id: "show-feed-problem").tightRow() }
+                
+                if let problem = feeds.problem(for: show) { ProblemLine(text: problem, id: "show-feed-problem") }
             }
             Section {
                 ForEach(episodes) { e in row(e, notes: kept[e.id] ?? 0) }
                 if episodes.isEmpty {
-                    Text("No episodes here yet. Pull down to read the feed again.").font(.subheadline).foregroundStyle(.secondary).tightRow().accessibilityIdentifier("show-no-episodes")
+                    Text("No episodes here yet. Pull down to read the feed again.").font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("show-no-episodes")
                 }
             } header: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -176,7 +176,7 @@ struct ShowPage: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).tightRow()
+        .buttonStyle(.plain)
         .accessibilityIdentifier("episode-\(e.id)")
         .swipeActions(edge: .trailing) {
             Button("Add to queue") { toQueue(e, next: false) }.tint(Theme.shows)
