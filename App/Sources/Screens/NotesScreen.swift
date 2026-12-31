@@ -6,6 +6,7 @@ import PodcastCore
 struct NotesScreen: View {
     @Environment(Store.self) private var store
     @Environment(Desk.self) private var desk
+    @Environment(NoteMaker.self) private var noteMaker
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.colorScheme) private var scheme
     @State private var query = Store.isSample ? LaunchArg.value("-search") ?? "" : ""
@@ -129,7 +130,7 @@ struct NotesScreen: View {
                 .frame(minWidth: timeWidth, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
                 if let line = note.firstLine { Text(line).lineLimit(2) }
-                if let status = note.statusLine { NoteStatus(note: note, text: status) }
+                if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
             }
             Spacer(minLength: 0)
         }

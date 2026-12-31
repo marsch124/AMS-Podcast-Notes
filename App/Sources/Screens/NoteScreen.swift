@@ -49,9 +49,9 @@ struct NoteScreen: View {
                     if !note.words.trimmed.isEmpty {
                         Text(note.words).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-words-text")
                     }
-                    if let status = note.statusLine {
+                    if let status = noteMaker.line(for: note) {
                         NoteStatus(note: note, text: status)
-                        if case .failed = note.state {
+                        if canTryAgain(note) {
                             Button { noteMaker.retry(note.id) } label: { Label("Try again", systemImage: "arrow.clockwise") }
                                 .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-retry")
                         }
@@ -60,6 +60,11 @@ struct NoteScreen: View {
                 if !note.comment.trimmed.isEmpty {
                     card("What I said", id: "note-comment") {
                         Text(note.comment).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-comment-text")
+                        if clips.hasComment(note) {
+                            let on = clips.isPlaying(note) && clips.isPlayingComment
+                            Button { if on { clips.stop() } else { clips.playComment(note) } } label: { Label(on ? "Stop" : "Play my comment", systemImage: on ? "stop.fill" : "play.fill") }
+                                .buttonStyle(SoftButton(colour: Theme.listen)).fixedSize().accessibilityIdentifier("note-comment-play")
+                        }
                     }
                 }
                 ownWords(note)
@@ -81,10 +86,23 @@ struct NoteScreen: View {
         } message: { Text("You can undo it for 10 seconds.") }
     }
 
+    /// Failed or sound only; or left waiting for an hour (by a phone that is gone, for example). Only a device that listens can do it.
+    private func canTryAgain(_ note: Note) -> Bool {
+        #if os(iOS)
+        switch note.state {
+        case .ready: false
+        case .failed, .soundOnly: true
+        case .waitingForSound, .makingWords: Date().timeIntervalSince(note.pressedAt) > 3600
+        }
+        #else
+        false
+        #endif
+    }
+
     // MARK: The sound bit
 
     @ViewBuilder private func play(_ note: Note) -> some View {
-        let playing = clips.isPlaying(note), has = !note.clipFile.isEmpty
+        let playing = clips.isPlaying(note) && !clips.isPlayingComment, has = !note.clipFile.isEmpty
         Spread {
             Button { if playing { clips.stop() } else { clips.play(note) } } label: {
                 Label(playing ? "Stop" : "Play this bit again", systemImage: playing ? "stop.fill" : "play.fill")
@@ -153,10 +171,9 @@ struct NoteScreen: View {
 
     /// Plays the episode from where the note starts, and shows the player.
     private func openEpisode(_ note: Note) {
-        if let mark = store.data.episode(note.episodeID) { player.play(mark) }
-        else if let episode = feeds.episode(note.episodeID) { player.play(episode) }
+        if let mark = store.data.episode(note.episodeID) { player.play(mark, at: note.from) }
+        else if let episode = feeds.episode(note.episodeID) { player.play(episode, at: note.from) }
         else { store.say("This episode is not in your shows any more."); return }
-        player.seek(to: note.from)
         desk.part = .listen
     }
 }

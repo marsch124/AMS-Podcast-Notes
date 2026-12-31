@@ -113,18 +113,10 @@ struct SettingsScreen: View {
         }
     }
 
-    /// Every episode the app knows of whose sound is on this iPhone.
+    /// Everything but the episode in the player and what a waiting note still needs.
     private func removeDownloads() {
-        var ids = Set(store.data.episodes.live.map(\.id))
-        for show in store.data.liveShows { ids.formUnion(feeds.episodes(for: show).map(\.id)) }
-        var removed = 0
-        for id in ids {
-            switch downloads.state(of: id) {
-            case .here, .loading, .failed: downloads.remove(id); removed += 1
-            case .none: break
-            }
-        }
-        store.say(removed == 0 ? "No downloads were found" : "Removed \(count(removed, "download"))")
+        downloads.removeAll()
+        store.say("Downloads removed")
     }
 }
 

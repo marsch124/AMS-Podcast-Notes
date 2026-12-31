@@ -58,7 +58,10 @@ struct ListenScreen: View {
             }
             .mainButton(Theme.keep).controlSize(.large).accessibilityIdentifier("listen-keep")
             Group {
-                if let said {
+                if player.isListeningForComment {
+                    Label("Kept. Say your comment, or wait", systemImage: "bookmark.fill").labelStyle(.titleAndIcon).fontWeight(.semibold)
+                        .foregroundStyle(Theme.ink(Theme.keep, scheme)).accessibilityIdentifier("listen-comment")
+                } else if let said {
                     Label(said, systemImage: "bookmark.fill").labelStyle(.titleAndIcon).fontWeight(.semibold)
                         .foregroundStyle(Theme.ink(Theme.keep, scheme)).accessibilityIdentifier("listen-kept")
                 } else {
@@ -101,10 +104,10 @@ struct ListenScreen: View {
                 ForEach([15, 30, 45, 60], id: \.self) { m in
                     Button("\(m) min") { player.setSleep(minutes: m) }.accessibilityIdentifier("sleep-\(m)")
                 }
-                Button("End of episode") { player.setSleep(minutes: minutesToEnd) }.accessibilityIdentifier("sleep-end")
+                Button("End of episode") { player.setSleepAtEndOfEpisode() }.accessibilityIdentifier("sleep-end")
             } label: {
                 TimelineView(.periodic(from: .now, by: 20)) { time in
-                    Chip(text: ListenText.sleep(endsAt: player.sleepEndsAt, now: time.date), symbol: "moon.fill", colour: Theme.shows)
+                    Chip(text: player.sleepsAtEndOfEpisode ? "Sleep at the end" : ListenText.sleep(endsAt: player.sleepEndsAt, now: time.date), symbol: "moon.fill", colour: Theme.shows)
                 }
             }
             .buttonStyle(.plain).accessibilityIdentifier("listen-sleep")
@@ -112,12 +115,6 @@ struct ListenScreen: View {
                 .buttonStyle(.plain).accessibilityIdentifier("listen-queue")
         }
         .padding(.top, 2)
-    }
-
-    /// The player's sleep timer counts minutes: to the end of the episode is what is left at this speed, rounded up.
-    private var minutesToEnd: Int {
-        let left = max(0, player.duration - player.position) / max(0.5, player.speed)
-        return max(1, Int((left / 60).rounded(.up)))
     }
 
     // MARK: Nothing is loaded
