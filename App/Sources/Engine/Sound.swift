@@ -110,11 +110,13 @@ final class CommentRecorder {
     private var recorder: AVAudioRecorder?
     private var stopAsked = false
     private(set) var isRecording = false
+    /// He has begun to speak.
+    private(set) var hasHeard = false
 
     /// A press, the pause button, a phone call: the comment ends here.
     func stop() { stopAsked = true }
     /// Before a new comment: an old "stop" does not count any more.
-    func ready() { stopAsked = false }
+    func ready() { stopAsked = false; hasHeard = false }
 
     enum Result { case heard, nothing
         /// iOS did not let the microphone start (the iPhone is locked, or another app holds it).
@@ -145,6 +147,7 @@ final class CommentRecorder {
             r.updateMeters()
             let verdict = listener.hear(level: Double(r.averagePower(forChannel: 0)), for: max(0.05, now - last))
             last = now
+            hasHeard = listener.heard
             if verdict != .carryOn { break }
         }
         r.stop()

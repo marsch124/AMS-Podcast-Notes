@@ -5,10 +5,10 @@ import Foundation
 
 public extension Library {
     /// How many of every kind, for proving a copy or a file.
-    struct Counts: Equatable, Sendable { public var shows = 0, episodes = 0, notes = 0, queue = 0, unreadable = 0, unknown = 0 }
+    struct Counts: Equatable, Sendable { public var shows = 0, episodes = 0, notes = 0, queue = 0, names = 0, unreadable = 0, unknown = 0 }
     var counts: Counts {
-        Counts(shows: shows.items.count, episodes: episodes.items.count, notes: notes.items.count, queue: queue.entries.items.count,
-               unreadable: shows.unreadable.count + episodes.unreadable.count + notes.unreadable.count + queue.entries.unreadable.count, unknown: extra.count)
+        Counts(shows: shows.items.count, episodes: episodes.items.count, notes: notes.items.count, queue: queue.entries.items.count, names: names.items.count,
+               unreadable: shows.unreadable.count + episodes.unreadable.count + notes.unreadable.count + queue.entries.unreadable.count + names.unreadable.count, unknown: extra.count)
     }
     /// No record of any kind. A file that holds nothing is never written: it could only ever replace something.
     var holdsNothing: Bool { counts == Counts() }
@@ -46,6 +46,7 @@ public enum DataGuard {
         }
         out.shows.items = go(copy.shows, current.shows); out.episodes.items = go(copy.episodes, current.episodes)
         out.notes.items = go(copy.notes, current.notes); out.queue.entries.items = go(copy.queue.entries, current.queue.entries)
+        out.names.items = go(copy.names, current.names)
         out.settings = copy.settings; out.settings.changedAt = now
         return Restored(data: out, removed: removed, broughtBack: back)
     }

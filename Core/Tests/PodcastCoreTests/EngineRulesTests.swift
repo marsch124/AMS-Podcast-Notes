@@ -145,11 +145,14 @@ final class EngineRulesTests: XCTestCase {
     }
 
     func testTwoPressesAreOneNote() {
-        XCTAssertTrue(Press.isNew(last: nil, now: t0))
-        XCTAssertFalse(Press.isNew(last: t0, now: t0.addingTimeInterval(0.4)))
-        XCTAssertFalse(Press.isNew(last: t0, now: t0.addingTimeInterval(4.9)))
-        XCTAssertTrue(Press.isNew(last: t0, now: t0.addingTimeInterval(5)))
-        XCTAssertTrue(Press.isNew(last: t0, now: t0.addingTimeInterval(-60)))     // the clock was set back
+        XCTAssertEqual(Press.kind(last: nil, now: t0), .new)
+        XCTAssertEqual(Press.kind(last: t0, now: t0.addingTimeInterval(0.4)), .echo)
+        XCTAssertEqual(Press.kind(last: t0, now: t0.addingTimeInterval(4.9)), .further)
+        XCTAssertEqual(Press.kind(last: t0, now: t0.addingTimeInterval(5)), .new)
+        XCTAssertEqual(Press.kind(last: t0, now: t0.addingTimeInterval(-60)), .new)     // the clock was set back
+        // Which press keeps: as always, or swapped; never both, never none.
+        XCTAssertTrue(Press.keeps(.previous, doubleKeeps: false)); XCTAssertFalse(Press.keeps(.next, doubleKeeps: false))
+        XCTAssertFalse(Press.keeps(.previous, doubleKeeps: true)); XCTAssertTrue(Press.keeps(.next, doubleKeeps: true))
     }
 
     func testAPressFromOutsideNeedsSomethingPlaying() {

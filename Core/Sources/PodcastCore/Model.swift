@@ -202,6 +202,21 @@ public struct Note: Record, Sendable {
     public var ownChangedAt: Date
     /// The sound bit's file in `Clips/`; empty until it is cut.
     public var clipFile: String
+    // Since 0.3. The first four belong to the words group.
+    /// Which part of the episode the sound file holds: a little more than the note keeps, so that it can start and end
+    /// with a sentence. nil in a note from before 0.3: the file holds exactly `from` … `to`.
+    public var clipFrom: Double?
+    public var clipTo: Double?
+    /// When each word begins (`TimedWord.pack`), in the sound file's own time.
+    public var wordTimes: String
+    /// The words are the show's own transcript.
+    public var fromShow: Bool
+    /// A title he gave the note, with its own time.
+    public var title: String
+    public var titleAt: Date
+    /// The words as he corrected them, with their own time. The heard words stay beside them.
+    public var fixedWords: String
+    public var fixedAt: Date
 
     public var episodeID: String { EpisodeMark.id(showID: showID, key: episodeKey) }
     /// The name every note's sound bit gets.
@@ -214,10 +229,13 @@ public struct Note: Record, Sendable {
         self.showID = showID; self.showTitle = showTitle; self.episodeKey = episodeKey; self.episodeTitle = episodeTitle; self.episodeDate = episodeDate
         self.from = from; self.to = to; self.pressedAt = pressedAt; self.state = state; self.language = language; self.words = words
         self.summary = summary; self.comment = comment; self.ownWords = ownWords; self.clipFile = clipFile
+        wordTimes = ""; fromShow = false; title = ""; titleAt = Note.never; fixedWords = ""; fixedAt = Note.never
     }
+    private static let never = Date(timeIntervalSince1970: 0)
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, changedAt, removedAt, putBackAt, showID, showTitle, episodeKey, episodeTitle, episodeDate, from, to, pressedAt
         case state, stateWhy, language, words, summary, comment, wordsChangedAt, ownWords, ownChangedAt, clipFile
+        case clipFrom, clipTo, wordTimes, fromShow, title, titleAt, fixedWords, fixedAt
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -233,6 +251,8 @@ public struct Note: Record, Sendable {
         language = try c.get(.language, ""); words = try c.get(.words, ""); summary = try c.get(.summary, ""); comment = try c.get(.comment, "")
         wordsChangedAt = try c.get(.wordsChangedAt, changedAt); ownWords = try c.get(.ownWords, ""); ownChangedAt = try c.get(.ownChangedAt, changedAt)
         clipFile = try c.get(.clipFile, "")
+        clipFrom = try c.opt(.clipFrom); clipTo = try c.opt(.clipTo); wordTimes = try c.get(.wordTimes, ""); fromShow = try c.get(.fromShow, false)
+        title = try c.get(.title, ""); titleAt = try c.get(.titleAt, Note.never); fixedWords = try c.get(.fixedWords, ""); fixedAt = try c.get(.fixedAt, Note.never)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -244,6 +264,11 @@ public struct Note: Record, Sendable {
         try c.encode(language, forKey: .language); try c.encode(words, forKey: .words); try c.encode(summary, forKey: .summary); try c.encode(comment, forKey: .comment)
         try c.encode(wordsChangedAt, forKey: .wordsChangedAt); try c.encode(ownWords, forKey: .ownWords); try c.encode(ownChangedAt, forKey: .ownChangedAt)
         try c.encode(clipFile, forKey: .clipFile)
+        try c.encodeIfPresent(clipFrom, forKey: .clipFrom); try c.encodeIfPresent(clipTo, forKey: .clipTo)
+        if !wordTimes.isEmpty { try c.encode(wordTimes, forKey: .wordTimes) }
+        if fromShow { try c.encode(fromShow, forKey: .fromShow) }
+        if titleAt > Note.never { try c.encode(title, forKey: .title); try c.encode(titleAt, forKey: .titleAt) }
+        if fixedAt > Note.never { try c.encode(fixedWords, forKey: .fixedWords); try c.encode(fixedAt, forKey: .fixedAt) }
         try e.write(extra)
     }
 
@@ -263,18 +288,73 @@ public struct Note: Record, Sendable {
         ownWords = text
         touch(now); ownChangedAt = changedAt
     }
+    /// The iPhone has heard the sound: the words from the sentence he was in to the end of the last one, in paragraphs,
+    /// with their times. A correction he had made of older words is gone with them (he was asked).
+    /// Returns false, and changes nothing, when nothing was heard.
+    @discardableResult
+    public mutating func setHeard(_ heard: [TimedWord], language: String, fromShow: Bool = false, now: Date = .stamp) -> Bool {
+        let begin = clipFrom ?? from, end = max(begin, clipTo ?? to)
+        // Only a file that holds more than the note can be fitted to the sentences.
+        let fits = clipFrom != nil && clipTo != nil
+        guard !heard.isEmpty, let r = fits ? Sentences.range(heard, from: from - begin, to: to - begin, atStart: begin < 0.5) : 0...(heard.count - 1) else { return false }
+        let kept = Array(heard[r])
+        if fits {
+            let before = r.lowerBound > 0 ? heard[r.lowerBound - 1].end : 0, after = r.upperBound + 1 < heard.count ? heard[r.upperBound + 1].start : end - begin
+            let a = begin + max(min(before, kept[0].start), kept[0].start - 0.2), z = begin + min(max(after, kept[kept.count - 1].end), kept[kept.count - 1].end + 0.3)
+            from = max(begin, a); to = min(end, max(z, from + 0.5))
+        }
+        let text = Sentences.paragraphs(kept)
+        setWords(state: .makingWords, words: text, language: language, now: now)
+        wordTimes = TimedWord.pack(kept); self.fromShow = fromShow
+        if !fixedWords.isEmpty { fixedWords = ""; fixedAt = changedAt }
+        return true
+    }
+    /// A second press right after the first: the note begins half a minute earlier. Only while its sound is not cut yet.
+    public mutating func goFurtherBack(_ seconds: Double, now: Date = .stamp) -> Bool {
+        guard state == .waitingForSound, clipFile.isEmpty, from > 0, to - from < Press.longest else { return false }
+        from = max(0, from - seconds)
+        touch(now); wordsChangedAt = changedAt
+        return true
+    }
+    /// A title of his own; empty = the app's line again.
+    public mutating func setTitle(_ text: String, now: Date = .stamp) {
+        guard text.trimmed != title else { return }
+        title = text.trimmed
+        touch(now); titleAt = changedAt
+    }
+    /// The words as he corrected them; the same as the heard ones (or empty) = no correction.
+    public mutating func setFixedWords(_ text: String, now: Date = .stamp) {
+        let t = text.trimmed == words.trimmed ? "" : text.trimmed
+        guard t != fixedWords else { return }
+        fixedWords = t
+        touch(now); fixedAt = changedAt
+    }
+    /// The words to show, search and send: corrected ones first.
+    public var shownWords: String { fixedWords.trimmed.isEmpty ? words : fixedWords }
+    /// The shown words with their times in the sound file; nil when the note has no times (made before 0.3).
+    public var timedWords: [TimedWord]? {
+        guard let heard = TimedWord.unpack(wordTimes, for: words, end: to - (clipFrom ?? from)) else { return nil }
+        guard !fixedWords.trimmed.isEmpty else { return heard }
+        return Align.times(for: fixedWords.split(whereSeparator: \.isWhitespace).map(String.init), from: heard)
+    }
+    /// The part of the sound file the note plays, in the file's own time; nil = all of it.
+    public var clipPart: (from: Double, to: Double)? { clipFrom.map { (max(0, from - $0), max(0, to - $0)) } }
+
     /// The words group and his own words each go by their own time, whichever copy is newer as a whole.
     public func taking(from older: Note) -> Note {
         var out = self
         if older.wordsChangedAt > wordsChangedAt {
             out.state = older.state; out.language = older.language; out.words = older.words; out.summary = older.summary
             out.comment = older.comment; out.wordsChangedAt = older.wordsChangedAt
-            if out.clipFile.isEmpty { out.clipFile = older.clipFile }
+            out.from = older.from; out.to = older.to; out.wordTimes = older.wordTimes; out.fromShow = older.fromShow
+            if out.clipFile.isEmpty || !older.clipFile.isEmpty { out.clipFile = older.clipFile; out.clipFrom = older.clipFrom; out.clipTo = older.clipTo }
         }
+        if older.titleAt > titleAt { out.title = older.title; out.titleAt = older.titleAt }
+        if older.fixedAt > fixedAt { out.fixedWords = older.fixedWords; out.fixedAt = older.fixedAt }
         if older.ownChangedAt > ownChangedAt { out.ownWords = older.ownWords; out.ownChangedAt = older.ownChangedAt }
         return out
     }
-    public mutating func stampAll(_ now: Date) { changedAt = now; wordsChangedAt = now; ownChangedAt = now }
+    public mutating func stampAll(_ now: Date) { changedAt = now; wordsChangedAt = now; ownChangedAt = now; titleAt = now; fixedAt = now }
 }
 
 // MARK: - The queue
@@ -365,17 +445,23 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// The length the sleep timer starts with.
     public var sleepMinutes: Int
 
+    /// A short buzz on the iPhone when a note is kept.
+    public var buzz: Bool
+    /// Which press keeps: false = triple press (the watch's back button) keeps and double press (the skip button) jumps; true = the other way round.
+    public var doubleKeeps: Bool
+
     public static let speeds: ClosedRange<Double> = 0.8...2.5
     public init(now: Date = Date(timeIntervalSince1970: 0)) {
-        changedAt = now; secondsBefore = 30; secondsAfter = 15; speed = 1; sayKept = true; askComment = true; downloadsPerShow = 3; sleepMinutes = 30
+        changedAt = now; secondsBefore = 30; secondsAfter = 15; speed = 1; sayKept = true; askComment = true; downloadsPerShow = 3; sleepMinutes = 30; buzz = true; doubleKeeps = false
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes }
+    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self), std = AppSettings()
         changedAt = try c.get(.changedAt, std.changedAt)
         secondsBefore = try c.get(.secondsBefore, std.secondsBefore); secondsAfter = try c.get(.secondsAfter, std.secondsAfter)
         speed = try c.get(.speed, std.speed); sayKept = try c.get(.sayKept, std.sayKept); askComment = try c.get(.askComment, std.askComment)
         downloadsPerShow = try c.get(.downloadsPerShow, std.downloadsPerShow); sleepMinutes = try c.get(.sleepMinutes, std.sleepMinutes)
+        buzz = try c.get(.buzz, std.buzz); doubleKeeps = try c.get(.doubleKeeps, std.doubleKeeps)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -383,6 +469,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         try c.encode(changedAt, forKey: .changedAt); try c.encode(secondsBefore, forKey: .secondsBefore); try c.encode(secondsAfter, forKey: .secondsAfter)
         try c.encode(speed, forKey: .speed); try c.encode(sayKept, forKey: .sayKept); try c.encode(askComment, forKey: .askComment)
         try c.encode(downloadsPerShow, forKey: .downloadsPerShow); try c.encode(sleepMinutes, forKey: .sleepMinutes)
+        try c.encode(buzz, forKey: .buzz); try c.encode(doubleKeeps, forKey: .doubleKeeps)
         try e.write(extra)
     }
     /// A speed he can really have: inside 0.8 … 2.5, in steps of 0.1.
@@ -393,7 +480,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
 public struct Library: Codable, Equatable, Sendable {
     /// Raised by one whenever a stored field is added.
-    public static let currentFormat = 1
+    public static let currentFormat = 2
     /// The oldest format whose meaning this version still writes.
     public static let leastFormat = 1
     public var format: Int
@@ -407,24 +494,27 @@ public struct Library: Codable, Equatable, Sendable {
     public var notes: Records<Note>
     public var queue: Queue
     public var settings: AppSettings
+    /// Names he taught the app (since 0.3).
+    public var names: Records<NameFix>
 
-    public init(shows: [Show] = [], episodes: [EpisodeMark] = [], notes: [Note] = [], queue: [QueueEntry] = [], settings: AppSettings = AppSettings()) {
+    public init(shows: [Show] = [], episodes: [EpisodeMark] = [], notes: [Note] = [], queue: [QueueEntry] = [], settings: AppSettings = AppSettings(), names: [NameFix] = []) {
         format = Library.currentFormat; least = Library.leastFormat
-        self.shows = Records(shows); self.episodes = Records(episodes); self.notes = Records(notes); self.queue = Queue(Records(queue)); self.settings = settings
+        self.shows = Records(shows); self.episodes = Records(episodes); self.notes = Records(notes); self.queue = Queue(Records(queue)); self.settings = settings; self.names = Records(names)
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case format, least, shows, episodes, notes, queue, settings }
+    enum CodingKeys: String, CodingKey, CaseIterable { case format, least, shows, episodes, notes, queue, settings, names }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         format = try c.get(.format, 1); least = try c.opt(.least)
         shows = try c.get(.shows, Records()); episodes = try c.get(.episodes, Records()); notes = try c.get(.notes, Records())
         queue = Queue(try c.get(.queue, Records())); settings = try c.get(.settings, AppSettings())
+        names = try c.get(.names, Records())
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self)
         try c.encode(format, forKey: .format); try c.encodeIfPresent(least, forKey: .least)
         try c.encode(shows, forKey: .shows); try c.encode(episodes, forKey: .episodes); try c.encode(notes, forKey: .notes)
-        try c.encode(queue.entries, forKey: .queue); try c.encode(settings, forKey: .settings)
+        try c.encode(queue.entries, forKey: .queue); try c.encode(settings, forKey: .settings); try c.encode(names, forKey: .names)
         try e.write(extra)
     }
 
@@ -436,7 +526,7 @@ public struct Library: Codable, Equatable, Sendable {
         var out = a
         out.format = max(a.format, b.format)
         out.least = [a.least, b.least].compactMap { $0 }.max()
-        out.shows = .merged(a.shows, b.shows); out.episodes = .merged(a.episodes, b.episodes); out.notes = .merged(a.notes, b.notes)
+        out.shows = .merged(a.shows, b.shows); out.episodes = .merged(a.episodes, b.episodes); out.notes = .merged(a.notes, b.notes); out.names = .merged(a.names, b.names)
         out.queue = Queue(.merged(a.queue.entries, b.queue.entries))
         if b.settings.changedAt > a.settings.changedAt || (b.settings.changedAt == a.settings.changedAt && b.settings != a.settings && line(b.settings) > line(a.settings)) { out.settings = b.settings }
         for (k, v) in b.extra { out.extra[k] = a.extra[k].map { JSONValue.merged($0, v) } ?? v }
@@ -487,10 +577,24 @@ public struct Library: Codable, Equatable, Sendable {
         guard var n = notes[id], !n.isRemoved else { return }
         n.remove(now); notes.put(n)
     }
+    /// The names he taught, by the alphabet.
+    public var liveNames: [NameFix] { names.live.sorted { $0.right.localizedStandardCompare($1.right) == .orderedAscending } }
+    /// Teaches a name; one that is heard the same way already takes the new spelling.
+    public mutating func teach(_ fix: NameFix, now: Date = .stamp) {
+        guard !fix.right.trimmed.isEmpty else { return }
+        if var have = names.live.first(where: { $0.id == fix.id || (!fix.heard.isEmpty && Align.key($0.heard) == Align.key(fix.heard)) }) {
+            guard have.heard != fix.heard || have.right != fix.right else { return }
+            have.heard = fix.heard; have.right = fix.right; have.touch(now); names.put(have)
+        } else { names.put(fix) }
+    }
+    public mutating func removeName(_ id: String, now: Date = .stamp) {
+        guard var n = names[id], !n.isRemoved else { return }
+        n.remove(now); names.put(n)
+    }
     /// Everything removed at exactly this moment comes back (Undo).
     public mutating func putBack(removedAt at: Date, now: Date = .stamp) {
         func go<T: Record>(_ t: inout Records<T>) { for i in t.items.indices where t.items[i].isRemoved && t.items[i].removedAt == at { t.items[i].putBack(now) } }
-        go(&shows); go(&episodes); go(&notes); go(&queue.entries)
+        go(&shows); go(&episodes); go(&notes); go(&queue.entries); go(&names)
     }
     /// The episode is remembered (once) so that it can be queued, played and carry notes on every device.
     @discardableResult

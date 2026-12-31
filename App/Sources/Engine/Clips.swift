@@ -52,11 +52,20 @@ final class Clips: NSObject, AVAudioPlayerDelegate {
         return false
     }
 
+    /// Where the playing sound bit is, in seconds of its file; nil while none plays. Asked again and again by the words that light up.
+    var time: Double? { Engine.isQuiet ? (playingNoteID == nil ? nil : 28.5) : player?.currentTime }
+
+    /// He tapped a word: the sound goes on (or begins) there.
+    func play(_ note: Note, at time: Double) {
+        if isPlaying(note), !isPlayingComment, let player { player.currentTime = min(max(0, time), player.duration); return }
+        play(note, from: time)
+    }
     /// Plays the note's sound bit — and after it his spoken comment, when no words could be made of that.
-    func play(_ note: Note) {
+    func play(_ note: Note) { play(note, from: nil) }
+    private func play(_ note: Note, from time: Double?) {
         guard !Engine.isQuiet else { playingNoteID = note.clipFile.isEmpty ? nil : note.id; return }
         let comment = note.comment == NoteWords.commentAsSound ? commentURL(for: note) : nil
-        if let clip = url(for: note) { start(note.id, clip, then: comment, isComment: false) }
+        if let clip = url(for: note) { start(note.id, clip, then: comment, isComment: false, part: (time ?? note.clipPart?.from ?? 0, note.clipPart?.to)) }
         else if let comment { start(note.id, comment, then: nil, isComment: true) }
         else { stop(); problem = note.statusLine ?? "This note has no sound." }
     }
@@ -75,7 +84,7 @@ final class Clips: NSObject, AVAudioPlayerDelegate {
 
     // MARK: Playing
 
-    private func start(_ noteID: String, _ url: URL, then next: URL?, isComment: Bool) {
+    private func start(_ noteID: String, _ url: URL, then next: URL?, isComment: Bool, part: (from: Double, to: Double?) = (0, nil)) {
         stop()
         problem = nil
         let mine = turn
@@ -103,7 +112,14 @@ final class Clips: NSObject, AVAudioPlayerDelegate {
             guard let p = try? AVAudioPlayer(contentsOf: url) else { self.stop(); self.problem = "This sound could not be played."; return }
             p.delegate = self
             self.player = p
-            if !p.play() { self.stop(); self.problem = "This sound could not be played." }
+            if part.from > 0, part.from < p.duration { p.currentTime = part.from }
+            guard p.play() else { self.stop(); self.problem = "This sound could not be played."; return }
+            // The file holds a little more than the note: stop where the note ends.
+            guard let to = part.to, to < p.duration else { return }
+            while self.player === p {
+                if p.currentTime >= to { p.stop(); self.ended(p); return }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
     }
 

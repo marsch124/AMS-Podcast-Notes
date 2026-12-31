@@ -77,7 +77,7 @@ public enum NoteSearch {
     public static func matches(_ note: Note, _ query: String) -> Bool {
         let wanted = plain(query).split(whereSeparator: \.isWhitespace)
         guard !wanted.isEmpty else { return true }
-        let hay = plain([note.words, note.summary, note.comment, note.ownWords, note.showTitle, note.episodeTitle].joined(separator: "\n"))
+        let hay = plain([note.title, note.shownWords, note.summary, note.comment, note.ownWords, note.showTitle, note.episodeTitle].joined(separator: "\n"))
         return wanted.allSatisfy { hay.contains($0) }
     }
     public static func filter(_ notes: [Note], _ query: String) -> [Note] { notes.filter { !$0.isRemoved && matches($0, query) } }
@@ -122,7 +122,7 @@ public extension Note {
     var timeText: String { TimeText.text(from) + " – " + TimeText.text(to) }
     /// The one line a list shows: the summary, else the first sentence, else his own words or comment, else what state it is in.
     var headline: String {
-        for t in [summary, Summary.firstSentence(words), Summary.firstSentence(ownWords), Summary.firstSentence(comment)] where !t.trimmed.isEmpty { return t.trimmed }
+        for t in [title, summary, Summary.firstSentence(shownWords), Summary.firstSentence(ownWords), Summary.firstSentence(comment)] where !t.trimmed.isEmpty { return t.trimmed }
         return statusLine ?? "Sound only"
     }
     /// The link that opens this note in the app.
@@ -133,7 +133,8 @@ public extension Note {
 public enum ShareText {
     public static func text(_ n: Note, calendar: Calendar = .current) -> String {
         var lines: [String] = []
-        let words = n.words.trimmed, summary = n.summary.trimmed
+        let words = n.shownWords.trimmed, summary = n.summary.trimmed
+        if !n.title.trimmed.isEmpty { lines.append(n.title.trimmed) }
         if !summary.isEmpty, summary != words { lines.append(summary) }
         if !words.isEmpty { lines.append("“" + words + "”") }
         if !n.comment.trimmed.isEmpty { lines.append("Said right after: " + n.comment.trimmed) }

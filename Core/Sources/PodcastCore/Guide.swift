@@ -3,7 +3,7 @@ import Foundation
 // "How it works" as data, so a test can check it (one picture and 2 to 5 short sentences a part). A line describes
 // only what is on a screen in this version.
 public enum Guide {
-    public static let appVersion = "0.2"
+    public static let appVersion = "0.3"
     public struct Sign: Sendable, Equatable, Identifiable { public let id, symbol: String; public let paint: Paint.Pair; public let name, meaning: String }
     /// A numbered circle on a picture, in points of the picture.
     public struct Mark: Sendable, Equatable { public let n: Int; public let x, y: Double }
@@ -21,8 +21,8 @@ public enum Guide {
             l("Press Keep, triple press the AirPods, or press back on the Garmin."),
             l("The note holds 30 seconds before the press and 15 after."),
             l("A voice says “Kept”, then you can say a comment of your own."),
-            l("Say nothing and the podcast carries on by itself."),
-            l("Settings, How to press, shows every way to do it."),
+            l("Press again within 5 seconds: the note begins half a minute earlier."),
+            l("Settings, How to press, shows every way and lets you practise."),
         ]),
         Part(id: "small", title: "The small player", symbol: "play.rectangle.fill", paint: Paint.listen, picture: "small", marks: [Mark(n: 1, x: 36, y: 20), Mark(n: 2, x: 277, y: 20), Mark(n: 3, x: 338, y: 20)], lines: [
             n(1, "Tap the title to open the player."),
@@ -43,7 +43,12 @@ public enum Guide {
         Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, picture: "note", marks: [Mark(n: 1, x: 12, y: 160), Mark(n: 2, x: 12, y: 221), Mark(n: 3, x: 272, y: 28)], lines: [
             n(1, "One line sums the note up."),
             n(2, "Hear the bit again, copy it, send it to PARAGON, or open the episode."),
-            n(3, "Share, and Remove behind the three dots."),
+            n(3, "Share; behind the three dots: title, words again, Remove."),
+        ]),
+        Part(id: "words", title: "The words of a note", symbol: "character.cursor.ibeam", paint: Paint.note, picture: "words", marks: [Mark(n: 1, x: 12, y: 108), Mark(n: 2, x: 12, y: 263)], lines: [
+            n(1, "Tap a word to hear it from there; the word being said is lit."),
+            n(2, "Correct a word, and the app offers to learn the name."),
+            l("Names of people and books are bold and violet."),
         ]),
         Part(id: "shows", title: "Shows and episodes", symbol: "square.stack.fill", paint: Paint.shows, picture: "shows", marks: [Mark(n: 1, x: 268, y: 28), Mark(n: 2, x: 16, y: 155)], lines: [
             n(1, "Press + to add a show by its name."),
@@ -73,6 +78,8 @@ public enum Guide {
         Sign(id: "played", symbol: "checkmark", paint: Paint.shows, name: "Tick", meaning: "Played"),
         Sign(id: "drag", symbol: "line.3.horizontal", paint: Paint.shows, name: "Three lines", meaning: "Hold and drag to change the order"),
         Sign(id: "blue", symbol: "play.fill", paint: Paint.listen, name: "Blue title or button", meaning: "In the player now, or plays sound"),
+        Sign(id: "lit", symbol: "highlighter", paint: Paint.listen, name: "Word on blue", meaning: "This word is being said now"),
+        Sign(id: "name", symbol: "person.fill", paint: Paint.note, name: "Bold violet word", meaning: "The name of a person or a book"),
         Sign(id: "cover", symbol: "photo.fill", paint: Paint.listen, name: "Colour of the player", meaning: "Comes from the show’s picture; it has no other meaning"),
         Sign(id: "moon", symbol: "moon.fill", paint: Paint.shows, name: "Moon", meaning: "Sleep timer: the podcast stops by itself"),
         Sign(id: "alarm", symbol: "exclamationmark.triangle.fill", paint: Paint.alarm, name: "Red triangle", meaning: "Something did not work; the words beside it say what"),

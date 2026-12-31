@@ -7,6 +7,26 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 }
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
+        ChangeEntry(version: "0.3", date: "31 Dec 2026", new: [
+            "Press again within 5 seconds and the note begins half a minute earlier. Each further press adds another half minute.",
+            "A note begins where the sentence begins and ends where the sentence ends.",
+            "The words stand in paragraphs.",
+            "While you play a note, each word lights up. Tap a word and the sound goes on from there.",
+            "Names of people and books stand out in the words.",
+            "Correct a word: a page for the words of a note. The words as they were heard can be put back.",
+            "Names it hears wrong, in Settings: teach the app a name, and new notes are written with it. When you correct a name in a note, the app offers to learn it.",
+            "Change the title of a note, behind the three dots.",
+            "Make the words again, behind the three dots: with newer speech recognition from Apple, and with the names you have taught.",
+            "When a show offers its own transcript, the note takes the words from there. It says so under the words.",
+            "The iPhone gives a short buzz when a note is kept. Settings can switch it off.",
+            "Settings, How to press: choose whether the triple press or the double press keeps a note. The other one jumps ahead.",
+            "Practise, on the same page: press, and see that it arrives. Nothing is kept there.",
+        ], changed: [
+            "A second press within 5 seconds makes the note longer. Before, it did nothing.",
+            "The sound file of a new note holds 15 seconds more at each end, so that whole sentences fit. Play starts and stops with the note.",
+            "Copy, Share and PARAGON begin with your own title, when the note has one, and use the corrected words.",
+            "Search also looks in your titles and corrected words.",
+        ], fixed: []),
         ChangeEntry(version: "0.2", date: "31 Dec 2026", new: [
             "A new look, after Apple’s guidelines, on iPhone, iPad and Mac.",
             "The player opens on top, as a page of its own, in the colour of the show’s picture.",

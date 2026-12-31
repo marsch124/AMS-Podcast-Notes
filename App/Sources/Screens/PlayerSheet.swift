@@ -116,7 +116,7 @@ struct PlayerSheet: View {
                 Label("Kept. Say your comment, or wait", systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-comment")
             } else if let said {
                 if said.isKept {
-                    Label(said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
+                    Label(said == "Kept" ? "Kept. Press again for half a minute more" : said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
                 } else {
                     Label { Text(said) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm) }.accessibilityIdentifier("listen-not-kept")
                 }
@@ -127,7 +127,7 @@ struct PlayerSheet: View {
                 }
                 .accessibilityElement(children: .combine).accessibilityIdentifier("listen-problem")
             } else {
-                Text("or triple press on the AirPods").foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("listen-keep-hint")
+                Text(store.data.settings.doubleKeeps ? "or double press on the AirPods" : "or triple press on the AirPods").foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("listen-keep-hint")
             }
         }
         .font(.footnote).labelStyle(.titleAndIcon)

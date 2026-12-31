@@ -175,7 +175,7 @@ final class RulesTests: XCTestCase {
         XCTAssertTrue(DataGuard.bytesHold(bytes, lib))
         // A newer version's file: an unknown part, an unknown field, and a note in a state this version does not know.
         let newer = """
-        {"format":2,"least":1,"later":{"a":1},"shows":[{"id":"show_1","title":"T","feed":"https://feeds.example.com/t","changedAt":"2026-12-30T10:00:00.000Z","colour":"blue"}],
+        {"format":9,"least":1,"later":{"a":1},"shows":[{"id":"show_1","title":"T","feed":"https://feeds.example.com/t","changedAt":"2026-12-30T10:00:00.000Z","colour":"blue"}],
          "notes":[{"id":"note_z","state":"translated","changedAt":"2026-12-30T10:00:00.000Z"},{"id":"note_y","words":"ok","changedAt":"2026-12-30T10:00:00.000Z"}]}
         """
         let read = try JSONDecoder.app.decode(Library.self, from: Data(newer.utf8))
@@ -183,7 +183,7 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(read.notes.items.map(\.id), ["note_y"]); XCTAssertEqual(read.notes.unreadable.count, 1)
         let again = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder.app.encode(read))
         XCTAssertEqual(again["later"]?["a"], .number(1))
-        XCTAssertEqual(again["format"], .number(2))
+        XCTAssertEqual(again["format"], .number(9))
         guard case .array(let shows)? = again["shows"], case .array(let notes)? = again["notes"] else { return XCTFail() }
         XCTAssertEqual(shows[0]["colour"]?.text, "blue")
         XCTAssertTrue(notes.contains { $0["state"]?.text == "translated" })

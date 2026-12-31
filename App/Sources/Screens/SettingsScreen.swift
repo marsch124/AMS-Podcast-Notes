@@ -11,10 +11,10 @@ struct SettingsScreen: View {
     @Environment(Feeds.self) private var feeds
     @Environment(Downloads.self) private var downloads
     @Environment(\.dismiss) private var dismiss
-    enum Page: Hashable { case copies, guide, news, press, limits }
+    enum Page: Hashable { case copies, guide, news, press, limits, names, practice }
     @State private var path: [Page] = {
         switch LaunchArg.value("-page") {
-        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]
+        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]; case "names": [.names]; case "practice": [.press, .practice]
         default: []
         }
     }()
@@ -28,6 +28,9 @@ struct SettingsScreen: View {
                 playerPart
                 storage
                 #endif
+                Section {
+                    NavigationLink(value: Page.names) { SettingsRow(symbol: "person.fill", colour: Theme.settings, title: "Names it hears wrong", detail: store.data.liveNames.isEmpty ? "Teach it a name" : store.data.liveNames.prefix(3).map(\.right).joined(separator: ", ") + (store.data.liveNames.count > 3 ? " …" : "")) }.accessibilityIdentifier("settings-names")
+                } header: { PartHeading(text: "Words", symbol: "text.quote", colour: Theme.settings) }
                 Section {
                     NavigationLink(value: Page.press) { SettingsRow(symbol: "hand.tap.fill", colour: Theme.settings, title: "How to press", detail: "Every way to keep a note") }.accessibilityIdentifier("settings-press")
                     NavigationLink(value: Page.limits) { SettingsRow(symbol: "checklist", colour: Theme.settings, title: "What this app can and cannot do", detail: nil) }.accessibilityIdentifier("settings-limits")
@@ -55,6 +58,13 @@ struct SettingsScreen: View {
                 case .news: WhatsNewView()
                 case .press: HowToPressScreen()
                 case .limits: LimitsScreen()
+                case .names: NamesScreen()
+                case .practice:
+                    #if os(iOS)
+                    PracticeScreen()
+                    #else
+                    EmptyView()
+                    #endif
                 }
             }
             .toolbar { if isSheet { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.note).accessibilityIdentifier("settings-done") } } }
@@ -63,7 +73,7 @@ struct SettingsScreen: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text("The episodes stay in your shows and can be loaded again. Your notes and their sound bits stay.") }
         }
-        .overlay(alignment: .bottom) { if isSheet { UndoBar().padding(.bottom, 14) } }
+        .overlay(alignment: .bottom) { UndoBar().padding(.bottom, 14) }
         .screenID("settings-screen")
     }
 
@@ -75,6 +85,8 @@ struct SettingsScreen: View {
             choice("Seconds after the press", [0, 15, 30], Int(store.data.settings.secondsAfter.rounded()), id: "settings-after") { v in store.editSettings { $0.secondsAfter = Double(v) } }
             Toggle("A voice says Kept", isOn: Binding(get: { store.data.settings.sayKept }, set: { v in store.editSettings { $0.sayKept = v } }))
                 .tint(Theme.settings).accessibilityIdentifier("settings-say-kept")
+            Toggle("A short buzz", isOn: Binding(get: { store.data.settings.buzz }, set: { v in store.editSettings { $0.buzz = v } }))
+                .tint(Theme.settings).accessibilityIdentifier("settings-buzz")
             Toggle("Ask for my spoken comment", isOn: Binding(get: { store.data.settings.askComment }, set: { v in store.editSettings { $0.askComment = v } }))
                 .tint(Theme.settings).accessibilityIdentifier("settings-ask-comment")
         } header: { PartHeading(text: "Keep", symbol: "bookmark.fill", colour: Theme.settings) } footer: {
@@ -124,9 +136,10 @@ struct SettingsScreen: View {
 /// Every way to keep a note, and what the double press does.
 struct HowToPressScreen: View {
     private struct Way: Identifiable { let id, symbol, title: String; let lines: [String]; var keeps = true }
-    private let ways: [Way] = [
-        Way(id: "airpods", symbol: "airpodspro", title: "AirPods: triple press", lines: ["Press the stem three times."]),
-        Way(id: "garmin", symbol: "applewatch", title: "Garmin watch: the back button", lines: ["In the watch’s music controls, press back (previous track)."]),
+    @Environment(Store.self) private var store
+    private var ways: [Way] { let double = store.data.settings.doubleKeeps; return [
+        Way(id: "airpods", symbol: "airpodspro", title: double ? "AirPods: double press" : "AirPods: triple press", lines: [double ? "Press the stem twice." : "Press the stem three times."]),
+        Way(id: "garmin", symbol: "applewatch", title: double ? "Garmin watch: the skip button" : "Garmin watch: the back button", lines: [double ? "In the watch’s music controls, press skip (next track)." : "In the watch’s music controls, press back (previous track)."]),
         Way(id: "lock", symbol: "lock.fill", title: "Lock Screen button", lines: [
             "1. Hold a finger on the Lock Screen and tap Customise.",
             "2. Take out one of the two round buttons at the bottom, tap the empty place and choose Keep from Podcast Notes.",
@@ -135,14 +148,27 @@ struct HowToPressScreen: View {
         Way(id: "action", symbol: "button.programmable", title: "Action button", lines: ["In the iPhone’s Settings: Action Button, then Shortcut, then choose Keep That from Podcast Notes."]),
         Way(id: "siri", symbol: "waveform", title: "Siri", lines: ["Say “Keep that in Podcast Notes”."]),
         Way(id: "button", symbol: "bookmark.fill", title: "The Keep button", lines: ["Keep, in the player. The Keep in the small player does the same."]),
-        Way(id: "double", symbol: "goforward.30", title: "Double press and the Garmin skip button", lines: ["They jump 30 seconds ahead, as before. They keep nothing."], keeps: false),
-    ]
+        Way(id: "double", symbol: "goforward.30", title: double ? "Triple press and the Garmin back button" : "Double press and the Garmin skip button", lines: ["They jump 30 seconds ahead. They keep nothing."], keeps: false),
+    ] }
     var body: some View {
         Form {
+            #if os(iOS)
+            Section {
+                Spread {
+                    Text("Keeps a note")
+                } second: {
+                    Picker("Keeps a note", selection: Binding(get: { store.data.settings.doubleKeeps }, set: { v in store.editSettings { $0.doubleKeeps = v } })) {
+                        Text("Double press").tag(true); Text("Triple press").tag(false)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("press-which")
+                }
+                NavigationLink(value: SettingsScreen.Page.practice) { SettingsRow(symbol: "hand.tap.fill", colour: Theme.keep, title: "Practise", detail: "Press, and see that it arrives") }.accessibilityIdentifier("press-practice")
+            } header: { PartHeading(text: "Headphones and watch", symbol: "headphones", colour: Theme.settings) } footer: { Text("The other one jumps 30 seconds ahead.") }
+            #endif
             Section {
                 ForEach(ways.filter(\.keeps)) { row($0) }
             } header: { PartHeading(text: "These keep a note", symbol: "bookmark.fill", colour: Theme.keep) } footer: {
-                Text("Each keeps the last half minute (or what you set) of what is playing in Podcast Notes.")
+                Text("Each keeps the last half minute (or what you set) of what is playing in Podcast Notes. Press again within 5 seconds and the note begins half a minute earlier.")
             }
             Section {
                 ForEach(ways.filter { !$0.keeps }) { row($0) }
@@ -167,7 +193,7 @@ struct HowToPressScreen: View {
 struct LimitsScreen: View {
     private let lines: [(id: String, symbol: String, title: String, detail: String)] = [
         ("here", "headphones", "Only podcasts played in Podcast Notes", "A press while another app plays keeps nothing."),
-        ("device", "iphone", "The words are made on this iPhone", "Nothing is sent anywhere, and it costs nothing."),
+        ("device", "iphone", "The words are made on this iPhone", "Your sound is sent nowhere, and it costs nothing. A show’s own transcript is fetched from the show."),
         ("swedish", "waveform", "Swedish words may be less exact", "They come from Apple’s dictation. When no words can be made, the note keeps its sound and its time."),
         ("later", "clock", "The words appear a little after the press", "The sound is kept at once; the words follow."),
         ("mac", "laptopcomputer", "The Mac reads and searches", "Listening is on the iPhone and iPad. The Mac plays a note’s sound bit."),

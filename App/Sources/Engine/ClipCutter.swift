@@ -7,6 +7,12 @@ import PodcastCore
 enum ClipCutter {
     enum Problem: Error { case noSound, tooShort, reading, writing }
 
+    /// How long a finished sound file is, in seconds; 0 when it cannot be read.
+    static func length(_ file: URL) async -> Double {
+        let d = (try? await AVURLAsset(url: file).load(.duration).seconds) ?? 0
+        return d.isFinite ? d : 0
+    }
+
     /// Writes `dest` (which must not exist). Gives back the part that was really cut — the file may be shorter
     /// than the feed said — and how long the whole file is.
     static func cut(_ source: URL, from: Double, to: Double, into dest: URL) async throws -> (from: Double, to: Double, length: Double) {

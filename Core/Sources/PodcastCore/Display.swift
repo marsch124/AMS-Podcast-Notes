@@ -21,8 +21,13 @@ public enum ListenText {
     public static func kept(_ n: Int) -> String { n <= 0 ? "" : n == 1 ? "1 note kept" : "\(n) notes kept" }
     /// The main button says what a press keeps: "Keep the last half minute".
     public static func keepButton(secondsBefore: Double) -> String {
-        let s = Int(secondsBefore.rounded())
-        return s == 30 ? "Keep the last half minute" : s == 60 ? "Keep the last minute" : "Keep the last \(s) seconds"
+        "Keep " + last(secondsBefore)
+    }
+    /// After a second press: "Kept the last minute".
+    public static func kept(last seconds: Double) -> String { "Kept " + last(seconds) }
+    private static func last(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        return s == 30 ? "the last half minute" : s == 60 ? "the last minute" : s % 60 == 0 && s > 0 ? "the last \(s / 60) minutes" : "the last \(s) seconds"
     }
     /// A speed as he reads it: "1", "1.2", "2.5".
     public static func speed(_ s: Double) -> String {
@@ -40,7 +45,7 @@ public extension Note {
     /// The line a list shows for the note itself: the summary, else the first sentence of the words, of his own
     /// words, of his spoken comment. nil when there is none of these yet (the list then shows only the state).
     var firstLine: String? {
-        for t in [summary, Summary.firstSentence(words), Summary.firstSentence(ownWords), Summary.firstSentence(comment)] where !t.trimmed.isEmpty { return t.trimmed }
+        for t in [title, summary, Summary.firstSentence(shownWords), Summary.firstSentence(ownWords), Summary.firstSentence(comment)] where !t.trimmed.isEmpty { return t.trimmed }
         return nil
     }
     /// "22:41 to 23:26".

@@ -27,7 +27,9 @@ final class Feeds {
     @ObservationIgnored private var tried = Set<String>()
     /// What the server said last time, so that an unchanged feed is not sent again.
     @ObservationIgnored private var marks: [String: Mark] = [:]
-    private struct Mark: Codable, Sendable { var etag: String?; var modified: String?; var readAt: Date? }
+    private struct Mark: Codable, Sendable { var etag: String?; var modified: String?; var readAt: Date?; var reads: Int? }
+    /// Raised when a feed's list holds something new (2 = the shows' own transcripts): every feed is then read afresh once.
+    private static let reads = 2
 
     private let store: Store
     private let downloads: Downloads
@@ -73,7 +75,7 @@ final class Feeds {
         guard Engine.plays, !running.contains(show.id) else { return }
         running.insert(show.id); defer { running.remove(show.id) }
         tried.insert(show.id)
-        let mark = lists[show.id] == nil ? nil : marks[show.id]
+        let mark = lists[show.id] == nil || marks[show.id]?.reads != Feeds.reads ? nil : marks[show.id]
         let result = await Feeds.read(show.feed, etag: mark?.etag, modified: mark?.modified)
         // He removed the show while its feed was on its way.
         guard let now = store.data.show(show.id) else { return }
@@ -86,7 +88,7 @@ final class Feeds {
             let list = feed.episodes(for: now)
             problems[show.id] = nil
             setList(list, for: show.id)
-            marks[show.id] = Mark(etag: etag, modified: modified, readAt: Date())
+            marks[show.id] = Mark(etag: etag, modified: modified, readAt: Date(), reads: Feeds.reads)
             LocalFile.write(list, to: Feeds.listURL(show.id))
             store.fillShow(show.id) { s in
                 if s.title.trimmed.isEmpty, !feed.title.isEmpty { s.title = feed.title }

@@ -46,13 +46,20 @@ public enum Sample {
         }
         func note(_ n: Int, _ show: Show, _ e: FeedEpisode, at t: Double, pressed: Date, _ state: Note.State = .ready, lang: String, words: String = "", summary: String = "", comment: String = "", own: String = "") -> Note {
             let w = Clip.window(pressedAt: t, before: 30, after: 15, duration: e.duration)
-            return Note(id: "note_sample\(n)", showID: show.id, showTitle: show.title, episodeKey: e.key, episodeTitle: e.title, episodeDate: e.date,
+            var made = Note(id: "note_sample\(n)", showID: show.id, showTitle: show.title, episodeKey: e.key, episodeTitle: e.title, episodeDate: e.date,
                         from: w.from, to: w.to, pressedAt: pressed, state: state, language: lang, words: words, summary: summary, comment: comment,
                         ownWords: own, clipFile: state == .waitingForSound ? "" : Note.clipName("note_sample\(n)"), now: pressed)
+            if !words.isEmpty {
+                // As the iPhone makes them: a file a little longer than the note, and the time of every word.
+                made.clipFrom = w.from - Clip.spare; made.clipTo = w.to + Clip.spare
+                let list = words.split(whereSeparator: \.isWhitespace).map(String.init), step = (w.to - w.from) / Double(list.count)
+                made.wordTimes = TimedWord.pack(list.enumerated().map { TimedWord($1, Clip.spare + Double($0) * step, Clip.spare + Double($0 + 1) * step) })
+            }
+            return made
         }
         let notes = [
             note(1, morning, m[0], at: 1421, pressed: day(0, hour: 6.4), lang: "en",
-                 words: "The routine that sticks is the one you can do on your worst day. If it needs a good mood, it is a project, not a routine. Make it so small that skipping it feels silly.",
+                 words: "The routine that sticks is the one you can do on your worst day. That is what Tove Halden writes in her book The Quiet Kiln. If it needs a good mood, it is a project, not a routine.\n\nMake it so small that skipping it feels silly. Two minutes are enough.",
                  summary: "A routine must be small enough for your worst day.", comment: "Try this with the morning stretch.", own: "Start with two minutes, same chair, before coffee."),
             note(2, morning, m[0], at: 2105, pressed: day(0, hour: 6.6), lang: "en",
                  words: "People do not fail at habits, they fail at restarts. Plan the restart: what do you do on the day after you missed one?",
@@ -70,13 +77,14 @@ public enum Sample {
                           notes: notes)
         for e in [s[0], k[1], w[1]] { lib.queue.add(e.id, now: day(-1)) }
         lib.settings.changedAt = day(-10); lib.settings.speed = 1.2
+        lib.names = Records([NameFix(id: "name_1", heard: "to veh holden", right: "Tove Halden", now: day(-3)), NameFix(id: "name_2", heard: "", right: "Nils Berggren", now: day(-3))])
         return lib
     }
 
     /// A small invented feed, as a feed's own text (for the parser's test and for trying the fetcher without a network).
     public static let feedText = """
     <?xml version="1.0" encoding="UTF-8"?>
-    <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+    <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:podcast="https://podcastindex.org/namespace/1.0">
       <channel>
         <title>The Morning Desk</title>
         <language>en-gb</language>
@@ -89,6 +97,7 @@ public enum Sample {
           <pubDate>Tue, 22 Dec 2026 06:00:00 +0100</pubDate>
           <itunes:duration>38:05</itunes:duration>
           <description><![CDATA[<p>We tried it for a month.</p> What worked &amp; what fell away.]]></description>
+          <podcast:transcript url="https://media.example.com/morning-desk/47.vtt" type="text/vtt"/>
           <enclosure url="https://media.example.com/morning-desk/47.mp3" type="audio/mpeg" length="18280000"/>
         </item>
         <item>

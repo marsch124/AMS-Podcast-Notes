@@ -21,6 +21,8 @@ final class NoteMaker {
     func commentLine(for note: Note) -> String? { commentLines[note.id] }
     /// Asked by the player: are the seconds after this note's press still playing?
     @ObservationIgnored var isTailPlaying: ((Note) -> Bool)?
+    /// Asked of the feeds: the show's own transcript of this episode.
+    @ObservationIgnored var transcript: ((String) -> FeedTranscript?)?
     @ObservationIgnored private var mine: Set<String>
     @ObservationIgnored private var working = false
     @ObservationIgnored private var again = false
@@ -104,6 +106,15 @@ final class NoteMaker {
             }
             self.kick()
         }
+    }
+
+    /// Makes the words again from the kept sound: with what Apple has made better since, with the names he has taught,
+    /// and with the show's own transcript when there is one now. The old words stay until the new ones are there.
+    func makeAgain(_ noteID: String) {
+        guard Engine.plays, let note = store.data.note(noteID), !note.clipFile.isEmpty, note.state != .makingWords else { return }
+        guard store.fillNote(noteID, { $0.setWords(state: .makingWords) }) else { return }
+        adopt(noteID)
+        kick()
     }
 
     // MARK: What the player asks
@@ -213,7 +224,7 @@ final class NoteMaker {
                     var cut = cutParts[id]
                     if cut != nil, await !Files.isHere(made) { cut = nil }
                     if cut == nil {
-                        do { cut = try await ClipCutter.cut(episode, from: note.from, to: note.to, into: made); cutParts[id] = cut }
+                        do { cut = try await ClipCutter.cut(episode, from: note.from - Clip.spare, to: note.to + Clip.spare, into: made); cutParts[id] = cut }
                         catch {
                             switch error as? ClipCutter.Problem {
                             case .tooShort?: trouble = .tooShort
@@ -223,6 +234,8 @@ final class NoteMaker {
                             }
                         }
                     }
+                    // The loaded copy is so much shorter that what he heard is not in it.
+                    if trouble == nil, let c = cut, min(note.to, c.to) - max(note.from, c.from) < 0.5 { trouble = .tooShort }
                     // The cut file is kept until it lies in the iCloud folder: a move that fails is tried again.
                     if trouble == nil { do { try await Files.moveIntoPlace(made, clip) } catch { trouble = .moving } }
                     if let trouble {
@@ -244,13 +257,20 @@ final class NoteMaker {
                     // He heard it from the internet; the loaded copy has another length (other adverts): say so.
                     let off = Clip.lengthsDiffer(streamed: note.streamedLength ?? 0, file: part.length)
                     guard store.fillNote(id, {
-                        $0.from = part.from; $0.to = part.to
+                        // The file holds a little more; the note is the part he pressed for, until the words show its sentences.
+                        $0.clipFrom = part.from; $0.clipTo = part.to
+                        $0.from = max(note.from, part.from); $0.to = min(note.to, part.to)
                         if off { $0.soundMayBeOff = true }
                         $0.setWords(state: .makingWords, clipFile: Note.clipName(id))
                     }) else { return false }
             case .words:
                 if note.state != .makingWords || note.clipFile.isEmpty {
-                    guard store.fillNote(id, { $0.setWords(state: .makingWords, clipFile: Note.clipName(id)) }) else { return false }
+                    // The app closed between the cut and this line: which part the file holds is worked out from its length.
+                    let long = note.clipFile.isEmpty && note.clipFrom == nil ? await ClipCutter.length(clip) : 0
+                    guard store.fillNote(id, {
+                        if long > $0.to - $0.from + 1 { $0.clipFrom = max(0, $0.from - Clip.spare); $0.clipTo = max(0, $0.from - Clip.spare) + long }
+                        $0.setWords(state: .makingWords, clipFile: Note.clipName(id))
+                    }) else { return false }
                 }
                 guard words else { return false }       // its turn comes in the second round
                 return await makeWords(note, clip: clip)
@@ -301,7 +321,8 @@ final class NoteMaker {
         #if os(iOS)
         let show = store.data.show(note.showID)?.language ?? ""
         let languages = WordsLanguage.candidates(show: note.language.isEmpty ? show : note.language, preferred: Locale.preferredLanguages)
-        let outcome = await Words.make(from: clip, languages: languages) { [weak self] language in
+        let names = store.data.liveNames
+        let outcome = await Words.make(from: clip, languages: languages, names: names.map(\.right)) { [weak self] language in
             Task { @MainActor in self?.lines[id] = WordsLanguage.gettingReady(language) }
         }
         lines[id] = nil
@@ -309,23 +330,33 @@ final class NoteMaker {
         case .later(let language):
             lines[id] = WordsLanguage.gettingReady(language)
             return true
-        case .words(let text, let language):
-            if text.isEmpty { store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.nothingHeard), language: language) }; return false }
+        case .words(let heard, let language):
+            if heard.isEmpty { giveUp(id, .soundOnly(NoteWords.nothingHeard)); return false }
+            // The show's own transcript, where it says the same: its names are spelled right.
+            var words = NameFix.apply(names, to: heard), fromShow = false
+            if let link = transcript?(note.episodeID), let theirs = await ShowTranscript.words(link, heard: words) { words = theirs; fromShow = true }
             // The words are safe first; the summary may take a moment.
-            let summary = await Words.summary(of: text, language: language)
-            store.fillNote(id) { $0.setWords(state: .ready, words: text, summary: summary, language: language) }
-        case .cannot(let language):
-            store.fillNote(id) { $0.setWords(state: .soundOnly(WordsLanguage.cannot(language, device: Device.word))) }
-        case .speechOff:
-            store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.speechOff)) }
-        case .failed:
-            store.fillNote(id) { $0.setWords(state: .failed(NoteWords.wordsFailed)) }
+            store.fillNote(id) { $0.setHeard(words, language: language, fromShow: fromShow) }
+            guard let made = store.data.note(id) else { return false }
+            let summary = await Words.summary(of: made.words, language: language)
+            // He may have corrected a word meanwhile: his names are put right in the line, too.
+            store.fillNote(id) { $0.setWords(state: .ready, summary: NameFix.apply(NameFix.learned(from: $0.words, to: $0.shownWords), to: summary)) }
+        case .cannot(let language): giveUp(id, .soundOnly(WordsLanguage.cannot(language, device: Device.word)))
+        case .speechOff: giveUp(id, .soundOnly(NoteWords.speechOff))
+        case .failed: giveUp(id, .failed(NoteWords.wordsFailed))
         }
         return false
         #else
         lines[id] = nil
         return false
         #endif
+    }
+
+    /// No words. A note that has words already (they were being made again) simply keeps them.
+    private func giveUp(_ id: String, _ state: Note.State) {
+        let had = !(store.data.note(id)?.words.trimmed.isEmpty ?? true)
+        store.fillNote(id) { $0.setWords(state: had ? .ready : state) }
+        if had { store.say("No new words. The old ones stay.") }
     }
 
     /// His spoken comments that are recorded but have no words yet. True when one has to wait.
@@ -348,8 +379,8 @@ final class NoteMaker {
             var text = NoteWords.commentAsSound
             // After a day it no longer waits for a language pack: the best hearing, or the sound alone.
             let patient = Date().timeIntervalSince(note.pressedAt) < 86_400
-            switch await Words.best(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages), patient: patient) {
-            case .words(let said, _): if !said.isEmpty { text = said }
+            switch await Words.best(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages), names: store.data.liveNames.map(\.right), patient: patient) {
+            case .words(let said, _): if !said.isEmpty { text = NameFix.apply(store.data.liveNames, to: said).map(\.text).joined(separator: " ") }
             case .later(let language): commentLines[id] = "Your comment waits for the \(WordsLanguage.name(language)) words from Apple"; waits = true; continue
             default: break
             }

@@ -19,6 +19,8 @@ public struct FeedEpisode: Codable, Equatable, Identifiable, Sendable {
     public var bytes: Int
     /// What the episode is about, as plain text.
     public var about: String
+    /// The show's own transcript of this episode, when the feed names one that can be read.
+    public var transcript: FeedTranscript?
     public var id: String { EpisodeMark.id(showID: showID, key: key) }
     public init(showID: String, key: String, title: String, date: Date? = nil, duration: Double = 0, audio: String, kind: String = "", bytes: Int = 0, about: String = "") {
         self.showID = showID; self.key = key; self.title = title; self.date = date; self.duration = duration; self.audio = audio; self.kind = kind; self.bytes = bytes; self.about = about
@@ -130,6 +132,10 @@ public enum Feed {
                 item?.audio = url; item?.kind = kind; item?.bytes = Int(attributes["length"]?.trimmed ?? "") ?? 0
             case "itunes:image":
                 if let href = attributes["href"]?.trimmed, !href.isEmpty, item == nil { feed.artwork = href }
+            case "podcast:transcript":
+                guard item != nil, let url = attributes["url"]?.trimmed, url.lowercased().hasPrefix("http"), let kind = attributes["type"]?.trimmed.lowercased(), let rank = FeedTranscript.rank(kind) else { break }
+                if let have = item?.transcript, (FeedTranscript.rank(have.kind) ?? 99) <= rank { break }
+                item?.transcript = FeedTranscript(address: url, kind: kind)
             default: break
             }
         }

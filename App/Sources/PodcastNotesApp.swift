@@ -45,6 +45,8 @@ final class AppParts {
         feeds = Feeds(store: store, downloads: downloads)
         noteMaker = NoteMaker(store: store, downloads: downloads)
         clips = Clips(store: store)
+        let feeds = self.feeds
+        noteMaker.transcript = { feeds.episode($0)?.transcript }
         player = Player(store: store, downloads: downloads, noteMaker: noteMaker, clips: clips)
         // The Lock Screen button, Siri and the Action button come in through here (Shared/KeepIntent.swift).
         let player = self.player
@@ -72,7 +74,13 @@ enum Part: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-struct NoteWriting: Identifiable, Equatable { let id: String }
+/// What he is writing on which note.
+struct NoteWriting: Identifiable, Equatable {
+    enum What: String, CaseIterable { case own, title, words }
+    let noteID: String, what: What
+    init(id: String, what: What) { noteID = id; self.what = what }
+    var id: String { what == .own ? noteID : noteID + "-" + what.rawValue }
+}
 
 /// Where he is in the app. Launch arguments for pictures: `-open notes` (a part), `-note <id>` (a note).
 @MainActor @Observable
@@ -84,7 +92,7 @@ final class Desk {
     var showsSettings = false
     /// The player as a page on top (iPhone and iPad).
     var showsPlayer = false
-    /// The note whose own words he is writing. The page hangs on the main window, so neither a new note in the list
+    /// The note he is writing on (his own words, its title, a corrected word). The page hangs on the main window, so neither a new note in the list
     /// nor a change of the window's width can close it with his words in it.
     var writing: NoteWriting?
 
@@ -138,7 +146,7 @@ struct RootView: View {
         parts
             .notSavedAlert(onSheet: false)
             .overlay(alignment: .bottom) { UndoBar().padding(.bottom, undoLift) }
-            .background { Color.clear.sheet(item: Bindable(desk).writing) { w in OwnWordsEditor(noteID: w.id, text: store.data.note(w.id)?.ownWords ?? "").notSavedAlert().testLook() } }
+            .background { Color.clear.sheet(item: Bindable(desk).writing) { w in NoteEditor(w, note: store.data.note(w.noteID)).notSavedAlert().testLook() } }
             .onOpenURL { desk.open($0) }
             .onAppear { store.firstScreenShown() }
             #if os(macOS)

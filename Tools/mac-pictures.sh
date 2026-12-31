@@ -31,6 +31,9 @@ shot 1-notes -look:light
 shot 2-notes-night -look:dark
 shot 3-settings -look:light -open:settings
 shot 4-guide -look:light -open:settings -page:guide
+shot 6-hear -look:dark -note:first -hear
+shot 7-correct -look:light -note:first -sheet:correct
+shot 8-names -look:light -open:settings -page:names
 shot 5-empty -look:light -empty
 kill $CAF 2>/dev/null || true
 ls "$OUT" | wc -l

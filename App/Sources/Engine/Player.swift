@@ -57,6 +57,15 @@ final class Player {
     /// Notes whose seconds after the press are still playing: note id → the end of its part.
     @ObservationIgnored private var tails: [String: Double] = [:]
     @ObservationIgnored private var lastPress: Date?
+    /// The note of the last press; how much further back it went by pressing again; and what the voice still has to say about it.
+    @ObservationIgnored private var lastNoteID: String?
+    @ObservationIgnored private var lastKeptSeconds = 0.0
+    @ObservationIgnored private var furtherLine: String?
+    @ObservationIgnored private var isAfterPress = false
+    /// A note that may still go further back: it is not cut yet.
+    @ObservationIgnored private var settling: String?
+    /// While he practises, every press goes to the practice page and does nothing else.
+    @ObservationIgnored var practice: ((PracticePress) -> Void)?
     /// A phone call, Siri or another app has taken the sound.
     @ObservationIgnored private var isInterrupted = false
     @ObservationIgnored private var resumeAfterInterruption = false
@@ -95,7 +104,7 @@ final class Player {
             current = PlayingEpisode(show: show, episode: e, artwork: URL(string: show.artwork))
             position = e.position; duration = e.duration
         }
-        noteMaker.isTailPlaying = { [weak self] note in self.map { $0.tails[note.id] != nil && $0.current?.id == note.episodeID } ?? false }
+        noteMaker.isTailPlaying = { [weak self] note in self.map { $0.settling == note.id || ($0.tails[note.id] != nil && $0.current?.id == note.episodeID) } ?? false }
         downloads.isInUse = { [weak self] id in self?.current?.id == id }
         clips?.beforePlaying = { [weak self] in self?.pause() }
         // The episode's file arrived while its sound from the internet is stuck: carry on from the file.
@@ -468,10 +477,15 @@ final class Player {
         #if os(iOS)
         let now = Date()
         let outside = source != .button
+        if let practice { practice(source == .remote ? .previous : .intent); return }
+        switch Press.kind(last: lastPress, now: now) {
+        case .echo: return
+        // Again within five seconds: the same note goes half a minute further back. (Unless he speaks his comment already: then it ends that.)
+        case .further where !(isListeningForComment && recorder.hasHeard): if goFurther(now) { return }
+        default: break
+        }
         // A press while he speaks his comment ends the comment; it is not a second note.
         if isListeningForComment { endComment(); say("Kept"); return }
-        // Two presses close together are one note.
-        guard Press.isNew(last: lastPress, now: now) else { return }
 
         // Which episode, and where in it. Right after an episode's end the press is for that episode's last part.
         var episode = current, at = livePosition, length = duration
@@ -503,6 +517,9 @@ final class Player {
             return
         }
         noteMaker.adopt(note.id)
+        lastNoteID = note.id; lastKeptSeconds = settings.secondsBefore; furtherLine = nil
+        settle(note.id)
+        buzz()
         // The sound bit is cut out of the episode's file: make sure it comes.
         if downloads.localFile(for: cur.id) == nil { downloads.fetch(id: cur.id, audio: cur.episode.audio, auto: false) }
         let playing = isPlaying && !isInterrupted && loadedID != nil && loadedID == current?.id
@@ -513,6 +530,40 @@ final class Player {
         say(Player.nothingPlaying)
         #endif
     }
+
+    #if os(iOS)
+    /// The second press: false when there is no note it could belong to (then it is a new one).
+    private func goFurther(_ now: Date) -> Bool {
+        guard let id = lastNoteID, let note = store.data.note(id), note.state == .waitingForSound, note.clipFile.isEmpty else { return false }
+        lastPress = now
+        var went = false
+        store.fillNote(id) { went = $0.goFurtherBack(Press.further) }
+        if went { lastKeptSeconds += Press.further; settle(id) }
+        buzz()
+        let line = went ? ListenText.kept(last: lastKeptSeconds) : "Kept. It goes no further back."
+        say(line)
+        // The voice says it after "Kept"; while the microphone listens for his comment it stays silent.
+        if isAfterPress { furtherLine = line } else { Task { await self.speakLine(line) } }
+        return true
+    }
+    /// For a few seconds the note may still grow, so its sound is not cut yet.
+    private func settle(_ id: String) {
+        settling = id
+        let mine = lastPress
+        let hold = BackgroundHold("Keeping a note")
+        Task {
+            try? await Task.sleep(for: .seconds(Press.gap + 0.3))
+            if self.lastPress == mine { self.settling = nil }
+            self.noteMaker.kick()
+            hold.end()
+        }
+    }
+    /// A short buzz: the note is kept. With the iPhone in the pocket only the older kind of buzz is felt.
+    private func buzz() {
+        guard store.data.settings.buzz else { return }
+        if Engine.isInFront { UINotificationFeedbackGenerator().notificationOccurred(.success) } else { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
+    }
+    #endif
 
     private func say(_ line: String) {
         lastKeepMessage = line
@@ -534,7 +585,8 @@ final class Player {
     private func afterPress(_ noteID: String, wasPlaying: Bool) async {
         // iOS keeps the app awake until this is through, also when the podcast is paused and the iPhone locked.
         let hold = BackgroundHold("Keeping a note")
-        defer { hold.end(); noteMaker.kick() }
+        isAfterPress = true
+        defer { hold.end(); isAfterPress = false; noteMaker.kick() }
         // Siri or a phone call holds the sound: the note is kept without a voice and without a comment.
         guard !isInterrupted else { return }
         let settings = store.data.settings
@@ -543,6 +595,7 @@ final class Player {
         if settings.sayKept {
             if wasPlaying { engine?.volume = 0.25 } else { Sound.speakOverNow() }
             await speaker.say("Kept")
+            while let more = furtherLine { furtherLine = nil; await speaker.say(more) }
         }
         let inFront = Engine.isInFront
         // iOS said no to the microphone from a locked iPhone before: the podcast is not paused for nothing again.
@@ -551,6 +604,7 @@ final class Player {
         guard !isListeningForComment, isPlaying == wasPlaying else { letGo(); return }
 
         isListeningForComment = true
+        furtherLine = nil
         recorder.ready()
         let wasPrivate = Sound.isPrivate
         let loaded = loadedID
@@ -703,6 +757,7 @@ final class Player {
     ///  • play / pause / the headphones' single press: play and pause.
     ///  • "next track" — AirPods double press, the Garmin's skip button, the car's ⏭: jump ahead 30 s.
     ///  • "previous track" — AirPods triple press, the Garmin's back button, the car's ⏮: KEEP A NOTE.
+    ///    (Settings can swap these two: `doubleKeeps`.)
     ///  • skip back 15 / ahead 30: these are what the Lock Screen and Control Centre draw beside play/pause
     ///    (when an app offers both skips and tracks, iOS draws the skips). The time line can be dragged.
     ///  • "bookmark" (some car screens and accessories): keep a note.
@@ -712,7 +767,16 @@ final class Player {
             command.isEnabled = true
             command.addTarget { [weak self] event in
                 guard let self else { return .commandFailed }
-                Task { @MainActor in body(self, event) }
+                Task { @MainActor in
+                    // While he practises, a button only shows that it arrived.
+                    if let practice = self.practice {
+                        if command === c.nextTrackCommand { practice(.next) } else if command === c.previousTrackCommand { practice(.previous) }
+                        else if command === c.bookmarkCommand { practice(.intent) }
+                        else if command === c.togglePlayPauseCommand || command === c.pauseCommand || command === c.playCommand { practice(.single) }
+                        return
+                    }
+                    body(self, event)
+                }
                 return .success
             }
         }
@@ -720,8 +784,8 @@ final class Player {
         on(c.pauseCommand) { p, _ in p.pause() }
         on(c.togglePlayPauseCommand) { p, _ in p.toggle() }
         on(c.changePlaybackPositionCommand) { p, e in if let e = e as? MPChangePlaybackPositionCommandEvent { p.seek(to: e.positionTime) } }
-        on(c.nextTrackCommand) { p, _ in p.jump(by: 30) }
-        on(c.previousTrackCommand) { p, _ in p.keep(from: .remote) }
+        on(c.nextTrackCommand) { p, _ in p.press(.next) }
+        on(c.previousTrackCommand) { p, _ in p.press(.previous) }
         c.skipForwardCommand.preferredIntervals = [30]
         on(c.skipForwardCommand) { p, e in p.jump(by: (e as? MPSkipIntervalCommandEvent)?.interval ?? 30) }
         c.skipBackwardCommand.preferredIntervals = [15]
@@ -730,6 +794,12 @@ final class Player {
         on(c.bookmarkCommand) { p, _ in p.keep(from: .remote) }
         for off in [c.seekForwardCommand, c.seekBackwardCommand, c.changePlaybackRateCommand, c.likeCommand, c.dislikeCommand, c.ratingCommand] { off.isEnabled = false }
     }
+
+    private func press(_ button: Press.Button) {
+        if Press.keeps(button, doubleKeeps: store.data.settings.doubleKeeps) { keep(from: .remote) } else { jump(by: 30) }
+    }
+    /// The practice page has closed: the Lock Screen shows the episode again.
+    func practiceEnded() { practice = nil; tellNowPlaying() }
 
     /// What the Lock Screen shows: the episode, the show, its picture, where he is and how fast.
     private func tellNowPlaying() {

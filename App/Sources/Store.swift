@@ -741,6 +741,25 @@ final class Store {
         data.notes.put(n)
         scheduleSave()
     }
+    /// A title of his own, or his correction of the words: written right away. A name he corrected is put right in the one line, too.
+    @discardableResult func setTitle(_ id: String, _ text: String) -> Bool { changeNote(id) { $0.setTitle(text) } }
+    @discardableResult func setFixedWords(_ id: String, _ text: String) -> Bool {
+        changeNote(id) { n in
+            let learned = NameFix.learned(from: n.shownWords, to: text)
+            n.setFixedWords(text)
+            let line = NameFix.apply(learned, to: n.summary)
+            if line != n.summary { n.setWords(state: n.state, summary: line) }
+        }
+    }
+    private func changeNote(_ id: String, _ body: (inout Note) -> Void) -> Bool {
+        guard var n = data.note(id) else { return false }
+        body(&n)
+        return change { $0.notes.put(n) }
+    }
+    // Names he teaches
+    @discardableResult func teach(_ fix: NameFix) -> Bool { change { $0.teach(fix) } }
+    @discardableResult func removeName(_ id: String) -> Bool { remove(data.names[id]?.right ?? "Name") { $0.removeName(id, now: $1) } }
+
     /// The note goes (its sound bit stays in the folder until it is tidied). Undo is offered.
     @discardableResult func removeNote(_ id: String) -> Bool { remove(data.note(id)?.headline ?? "Note") { $0.removeNote(id, now: $1) } }
 
@@ -791,8 +810,9 @@ final class Store {
         return true
     }
     private func removedMoment(since before: Library) -> Date? {
-        let was = Set(before.notes.live.map(\.id)).union(before.shows.live.map(\.id))
-        return (data.notes.items.filter { $0.isRemoved && was.contains($0.id) }.compactMap(\.removedAt) + data.shows.items.filter { $0.isRemoved && was.contains($0.id) }.compactMap(\.removedAt)).max()
+        let was = Set(before.notes.live.map(\.id)).union(before.shows.live.map(\.id)).union(before.names.live.map(\.id))
+        return (data.notes.items.filter { $0.isRemoved && was.contains($0.id) }.compactMap(\.removedAt) + data.shows.items.filter { $0.isRemoved && was.contains($0.id) }.compactMap(\.removedAt)
+            + data.names.items.filter { $0.isRemoved && was.contains($0.id) }.compactMap(\.removedAt)).max()
     }
     /// A line that needs no Undo.
     func say(_ text: String) { offer(Undo(text: text, at: .stamp, isNote: true)) }

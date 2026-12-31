@@ -1,0 +1,6 @@
+AMS Podcast Notes 0.3 on the Mac: the words.
+
+1. Open a new note and press Play: the words light up. Click a word: the sound goes on from there.
+2. Correct a word, and look at the note on the iPhone.
+3. Three dots: Change the title.
+4. Settings, Names it hears wrong: add a name.

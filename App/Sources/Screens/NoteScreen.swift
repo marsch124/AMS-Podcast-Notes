@@ -16,6 +16,7 @@ struct NoteScreen: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
     @State private var asksRemove = false
+    @State private var asksAgain = false
     @State private var paragonLine: String?
 
     var body: some View {
@@ -39,16 +40,22 @@ struct NoteScreen: View {
                 head(note).listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)).listRowBackground(Color.clear)
             }
             Section {
-                if !note.words.trimmed.isEmpty { Text(note.words).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-words-text") }
+                if !note.shownWords.trimmed.isEmpty { SpokenWords(note: note) }
                 if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status, lines: nil) }
                 if canTryAgain(note) {
                     Button("Try again", systemImage: "arrow.clockwise") { noteMaker.retry(note.id) }.accessibilityIdentifier("note-retry")
                 }
-            } header: { SmallHeading(text: "The words", colour: Theme.note).accessibilityIdentifier("note-words") }
+                if canChange(note) {
+                    Button("Correct a word", systemImage: "character.cursor.ibeam") { desk.writing = NoteWriting(id: note.id, what: .words) }.accessibilityIdentifier("note-correct")
+                }
+            } header: { SmallHeading(text: "The words", colour: Theme.note).accessibilityIdentifier("note-words") } footer: {
+                let line = wordsLine(note)
+                if !line.isEmpty { Text(line).accessibilityIdentifier("note-words-line") }
+            }
             comment(note)
             Section {
                 if !note.ownWords.trimmed.isEmpty { Text(note.ownWords).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-own-text") }
-                Button(note.ownWords.trimmed.isEmpty ? "Write" : "Change", systemImage: "square.and.pencil") { desk.writing = NoteWriting(id: note.id) }.accessibilityIdentifier("note-own-edit")
+                Button(note.ownWords.trimmed.isEmpty ? "Write" : "Change", systemImage: "square.and.pencil") { desk.writing = NoteWriting(id: note.id, what: .own) }.accessibilityIdentifier("note-own-edit")
             } header: { SmallHeading(text: "My own words", colour: Theme.note) }
         }
         .formStyle(.grouped).compactSections().contentMargins(.top, 4, for: .scrollContent)
@@ -59,12 +66,26 @@ struct NoteScreen: View {
             ToolbarItem(placement: .primaryAction) { ShareLink(item: ShareText.text(note)).accessibilityIdentifier("note-share") }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
+                    Button("Change the title", systemImage: "textformat") { desk.writing = NoteWriting(id: note.id, what: .title) }.accessibilityIdentifier("note-title-edit")
+                    #if os(iOS)
+                    if canChange(note), !note.clipFile.isEmpty {
+                        Button("Make the words again", systemImage: "arrow.clockwise") { if note.fixedWords.trimmed.isEmpty { noteMaker.makeAgain(note.id) } else { asksAgain = true } }.accessibilityIdentifier("note-again")
+                    }
+                    #endif
+                    Divider()
                     Button("Remove", systemImage: "trash") { asksRemove = true }.accessibilityIdentifier("note-remove")
                 } label: { Label("More", systemImage: "ellipsis") }.accessibilityIdentifier("note-more")
             }
         }
         .tint(Theme.note)
-        .onAppear { if PictureArgs.sheet("words") { desk.writing = NoteWriting(id: note.id) } }
+        .onAppear {
+            for what in NoteWriting.What.allCases where PictureArgs.sheet(what == .own ? "words" : what == .words ? "correct" : "title") { desk.writing = NoteWriting(id: note.id, what: what) }
+            if Store.isSample, LaunchArg.has("-hear") { clips.play(note) }
+        }
+        .confirmationDialog("Make the words again?", isPresented: $asksAgain, titleVisibility: .visible) {
+            Button("Make them again") { noteMaker.makeAgain(note.id) }.accessibilityIdentifier("note-again-yes")
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("The words you corrected are replaced by the new ones.") }
         .confirmationDialog("Remove this note?", isPresented: $asksRemove, titleVisibility: .visible) {
             Button("Remove") {
                 if clips.isPlaying(note) { clips.stop() }
@@ -73,6 +94,17 @@ struct NoteScreen: View {
             .accessibilityIdentifier("note-remove-yes")
             Button("Cancel", role: .cancel) {}
         } message: { Text("You can undo it for 10 seconds.") }
+    }
+
+    /// The words are there and nobody is working on them.
+    private func canChange(_ note: Note) -> Bool { note.state == .ready && !note.words.trimmed.isEmpty }
+    /// Under the words: what a tap does, and where the words come from.
+    private func wordsLine(_ note: Note) -> String {
+        var lines: [String] = []
+        if note.timedWords != nil, !note.clipFile.isEmpty { lines.append("Tap a word to hear it from there.") }
+        if note.fromShow { lines.append("From the show’s own transcript.") }
+        if !note.fixedWords.trimmed.isEmpty { lines.append("Corrected by you.") }
+        return lines.joined(separator: " ")
     }
 
     /// Failed or sound only; or left waiting for an hour (by a phone that is gone, for example). Only a device that listens can do it.
@@ -161,97 +193,5 @@ struct NoteScreen: View {
         else if let episode = feeds.episode(note.episodeID) { player.play(episode, at: note.from) }
         else { store.say("This episode is not in your shows any more."); return }
         desk.showsPlayer = true
-    }
-}
-
-/// What he has typed and not saved, kept on this device only, in case the app ends in the middle.
-struct WordsDraft: Codable, Equatable {
-    var start: String, text: String
-    private static func key(_ id: String) -> String { "words-draft-" + id }
-    static func read(_ id: String) -> WordsDraft? {
-        guard !Store.isSample else { return nil }
-        return UserDefaults.standard.data(forKey: key(id)).flatMap { try? JSONDecoder().decode(WordsDraft.self, from: $0) }
-    }
-    static func write(_ draft: WordsDraft?, _ id: String) {
-        guard !Store.isSample else { return }
-        if let draft, let data = try? JSONEncoder().encode(draft) { UserDefaults.standard.set(data, forKey: key(id)) }
-        else { UserDefaults.standard.removeObject(forKey: key(id)) }
-    }
-}
-
-/// His own words for a note. Enter is a new line; Cancel (Escape on the Mac) leaves them as they were.
-struct OwnWordsEditor: View {
-    var noteID: String
-    @State private var text: String
-    /// The words when he began, also when he began before the app ended.
-    @State private var before: String
-    @State private var fromLastTime: Bool
-    /// The note was removed on another device while he was writing.
-    @State private var noteIsGone = false
-    @Environment(Store.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @FocusState private var typing: Bool
-
-    init(noteID: String, text: String) {
-        self.noteID = noteID
-        let draft = WordsDraft.read(noteID)
-        _before = State(initialValue: draft?.start ?? text)
-        _text = State(initialValue: draft?.text ?? text)
-        _fromLastTime = State(initialValue: draft != nil)
-    }
-
-    var body: some View {
-        NavigationStack {
-            TextEditor(text: $text)
-                .focused($typing)
-                .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-                .padding(8)
-                .background(Theme.page)
-                .accessibilityIdentifier("words-editor")
-                .safeAreaInset(edge: .top, spacing: 0) { line }
-                .onChange(of: text) { _, new in WordsDraft.write(new == before ? nil : WordsDraft(start: before, text: new), noteID) }
-                .navigationTitle("My own words").inlineTitle()
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { WordsDraft.write(nil, noteID); dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("words-cancel")
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") { save() }.mainButton(Theme.note).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("words-save")
-                    }
-                }
-        }
-        .macSheet(width: 460, height: 340)
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        #endif
-        .interactiveDismissDisabled(text != before)
-        .onAppear { typing = true }
-        .screenID("words-screen")
-    }
-
-    private func save() {
-        // A newer version of the app has saved the data: the alert is up and the page stays open.
-        guard !store.refusesChanges() else { return }
-        // Removed on another device meanwhile: the page stays, with his words to copy.
-        guard let now = store.data.note(noteID) else { noteIsGone = true; return }
-        store.setOwnWords(noteID, OwnWords.merged(start: before.trimmed, mine: text.trimmed, stored: now.ownWords))
-        WordsDraft.write(nil, noteID)
-        dismiss()
-    }
-
-    @ViewBuilder private var line: some View {
-        if noteIsGone {
-            HStack(spacing: 8) {
-                Label("This note was removed on another device.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm)
-                Button("Copy my words") { Clipboard.copy(text) }.buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("words-copy")
-            }
-            .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 4)
-            .accessibilityElement(children: .contain).accessibilityIdentifier("words-gone")
-        } else if fromLastTime {
-            Text("From last time, not saved yet.").font(.subheadline).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 4).accessibilityIdentifier("words-draft")
-        }
     }
 }

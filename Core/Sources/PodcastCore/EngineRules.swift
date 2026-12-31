@@ -95,14 +95,29 @@ public struct CommentListener: Equatable, Sendable {
     }
 }
 
-/// Two presses close together are one note (a double press by mistake, a watch that sends the button twice).
+/// What a press is, seen from the one before it.
 public enum Press {
+    /// So long after a press the next one belongs to the same note.
     public static let gap = 5.0
-    public static func isNew(last: Date?, now: Date, within seconds: Double = gap) -> Bool {
-        guard let last else { return true }
+    /// Quicker than any second press by hand: a watch or headset that sent the button twice.
+    public static let echo = 0.8
+    /// How much a second press adds, and how long a note can get that way (seconds).
+    public static let further = 30.0, longest = 240.0
+    public enum Kind: Equatable, Sendable { case new, echo, further }
+    public static func kind(last: Date?, now: Date) -> Kind {
+        guard let last else { return .new }
         let since = now.timeIntervalSince(last)
-        return since < 0 || since >= seconds
+        return since < 0 || since >= gap ? .new : since < echo ? .echo : .further
     }
+
+    /// The two buttons headphones, a watch and a car have besides play and pause.
+    public enum Button: Equatable, Sendable {
+        /// "Next track": AirPods double press, the watch's skip button.
+        case next
+        /// "Previous track": AirPods triple press, the watch's back button.
+        case previous
+    }
+    public static func keeps(_ button: Button, doubleKeeps: Bool) -> Bool { (button == .next) == doubleKeeps }
 }
 
 public extension Press {
@@ -126,6 +141,8 @@ public extension Press {
 }
 
 public extension Clip {
+    /// So much more is cut at both ends, to find where the sentences begin and end.
+    static let spare = 15.0
     /// The loaded file is not as long as what was playing from the internet (other adverts were put in): the
     /// kept part may be a little off.
     static func lengthsDiffer(streamed: Double, file: Double, by seconds: Double = 2) -> Bool {

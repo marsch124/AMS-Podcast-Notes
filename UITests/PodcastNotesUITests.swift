@@ -84,6 +84,44 @@ final class PodcastNotesUITests: XCTestCase {
         #endif
     }
 
+    /// 0.3: a word put right, the name it teaches, a title; the practice page and the names in Settings.
+    func testCorrectAndTeach() {
+        #if !os(macOS)
+        let app = launch(["-note", "note_sample2"])
+        XCTAssertTrue(el(app, "note-words-text").waitForExistence(timeout: 30))
+        el(app, "note-correct").tap()
+        let editor = el(app, "words-editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 10))
+        editor.tap()
+        app.typeText(" Berggren")
+        el(app, "words-save").tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'note-words-text' AND label CONTAINS 'Berggren'")).firstMatch.waitForExistence(timeout: 10))
+        el(app, "note-more").tap()
+        el(app, "note-title-edit").tap()
+        XCTAssertTrue(el(app, "title-field").waitForExistence(timeout: 10))
+        app.typeText("Restarts")
+        el(app, "words-save").tap()
+        XCTAssertTrue(app.staticTexts["Restarts"].firstMatch.waitForExistence(timeout: 10))
+        app.terminate()
+
+        let settings = launch(["-open", "settings", "-page", "practice", "-arrived"])
+        XCTAssertTrue(el(settings, "practice-state").waitForExistence(timeout: 30))
+        XCTAssertEqual(el(settings, "practice-state").label, "Triple press arrived")
+        settings.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(el(settings, "press-which").waitForExistence(timeout: 10))
+        settings.buttons["Double press"].firstMatch.tap()
+        XCTAssertTrue(settings.staticTexts["AirPods: double press"].firstMatch.waitForExistence(timeout: 10) || settings.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'AirPods: double press'")).firstMatch.exists)
+        settings.navigationBars.buttons.firstMatch.tap()
+        el(settings, "settings-names").tap()
+        el(settings, "names-add").tap()
+        XCTAssertTrue(el(settings, "name-right").waitForExistence(timeout: 10))
+        settings.typeText("Ylva Strand")
+        el(settings, "name-save").tap()
+        XCTAssertTrue(settings.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ylva Strand'")).firstMatch.waitForExistence(timeout: 10))
+        #endif
+    }
+
     /// Search finds a note by a word and a show by its name.
     func testSearch() {
         #if !os(macOS)
