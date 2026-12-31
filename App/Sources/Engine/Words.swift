@@ -73,7 +73,7 @@ enum Words {
 
     /// For his spoken comment, whose language nobody names: heard in each of his languages, and the hearing the
     /// engine itself is surest of is taken (`WordsLanguage.best`). Empty words when no language heard any.
-    static func best(from file: URL, languages: [String]) async -> Outcome {
+    static func best(from file: URL, languages: [String], patient: Bool = true) async -> Outcome {
         var hearings: [(text: String, confidence: Double?)] = [], names: [String] = []
         var failed = false, off = false, later: String?
         for language in languages {
@@ -87,10 +87,10 @@ enum Words {
         }
         // One of his languages is not ready yet: only a hearing the engine is very sure of counts now, else English
         // words would be made of a Swedish comment.
-        if let l = later, let pick = WordsLanguage.best(hearings), (hearings[pick].confidence ?? 0) < 0.85 { return .later(language: l) }
+        if patient, let l = later, let pick = WordsLanguage.best(hearings), (hearings[pick].confidence ?? 0) < 0.85 { return .later(language: l) }
         if let pick = WordsLanguage.best(hearings) { return .words(hearings[pick].text, language: names[pick]) }
         // A language that might have understood him is not ready yet: wait for it before giving up.
-        if let later { return .later(language: later) }
+        if patient, let later { return .later(language: later) }
         if !hearings.isEmpty { return .words("", language: names[0]) }
         if off { return .speechOff }
         return failed ? .failed : .cannot(language: languages.first ?? "")
@@ -104,15 +104,17 @@ enum Words {
         if hung >= 2 { failed = true }
         else if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
            known.language.languageCode == locale.language.languageCode {
-            do { let (t, sure) = try await limited { try await transcribe(file, locale: known, language: language, gettingReady: gettingReady) }; return .text(t.trimmed, sure: sure) }
+            do { let (t, sure) = try await limited { try await transcribe(file, locale: known, language: language, gettingReady: gettingReady) }; await Hung.shared.clear(language); return .text(t.trimmed, sure: sure) }
             catch is PackNotYet { return .later }
+            catch Problem.pack { return .later }        // no internet, say: fetched again at the next try
             catch is TookTooLong { await Hung.shared.add(language); return .later }
             catch { failed = true }
         }
         else if let known = await DictationTranscriber.supportedLocale(equivalentTo: locale),
                 known.language.languageCode == locale.language.languageCode {
-            do { return .text(try await limited { try await dictate(file, locale: known, language: language, gettingReady: gettingReady) }.trimmed, sure: nil) }
+            do { let t = try await limited { try await dictate(file, locale: known, language: language, gettingReady: gettingReady) }; await Hung.shared.clear(language); return .text(t.trimmed, sure: nil) }
             catch is PackNotYet { return .later }
+            catch Problem.pack { return .later }        // no internet, say: fetched again at the next try
             catch is TookTooLong { await Hung.shared.add(language); return .later }
             catch { failed = true }
         }
@@ -179,12 +181,18 @@ enum Words {
 
     // MARK: Nothing may hang
 
+    /// The one line that sums it up; the first sentence when Apple's model takes longer than half a minute.
+    static func summary(of text: String, language: String) async -> String {
+        (try? await limited(30) { await Summariser.line(for: text, language: language) }) ?? Summary.firstSentence(text)
+    }
+
     private struct TookTooLong: Error {}
     private actor Hung {
         static let shared = Hung()
         private var count: [String: Int] = [:]
         func times(_ language: String) -> Int { count[language] ?? 0 }
         func add(_ language: String) { count[language, default: 0] += 1 }
+        func clear(_ language: String) { count[language] = nil }
     }
     /// The work, or `TookTooLong` after a minute. It returns even when the engine ignores that it is cancelled
     /// (a kept bit is at most a minute and a half long and takes a few seconds).

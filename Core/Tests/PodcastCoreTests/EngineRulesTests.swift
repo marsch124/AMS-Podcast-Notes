@@ -43,6 +43,19 @@ final class EngineRulesTests: XCTestCase {
         XCTAssertLessThan(l.elapsed, 10.5)
     }
 
+    /// One bump before he speaks, or a loud first word, must not make the rest of his comment count as silence.
+    func testOneLoudMomentDoesNotCutTheComment() {
+        var l = CommentListener()
+        XCTAssertEqual(feed(&l, -55, for: 0.6), .carryOn)
+        XCTAssertEqual(feed(&l, -20, for: 2), .carryOn)
+        XCTAssertEqual(feed(&l, -37, for: 12), .carryOn)
+        XCTAssertEqual(feed(&l, -55, for: 2.5), .stop(heard: true))
+        var bump = CommentListener()
+        XCTAssertEqual(feed(&bump, -55, for: 0.6), .carryOn)
+        XCTAssertEqual(feed(&bump, -12, for: 0.4), .carryOn)
+        XCTAssertEqual(feed(&bump, -30, for: 12), .carryOn)
+    }
+
     func testCommentWithNothingSaidEndsAfterThreeSeconds() {
         var l = CommentListener()
         XCTAssertEqual(feed(&l, -58, for: 5), .stop(heard: false))

@@ -22,7 +22,11 @@ struct Artwork: View {
         Group {
             if let u, !Store.isSample, u.scheme?.lowercased().hasPrefix("http") == true {
                 Group { if let picture { Image(decorative: picture, scale: 1).resizable().scaledToFill() } else { blank } }
-                    .task(id: u) { picture = await Pictures.shared.get(u) }
+                    .task(id: u) {
+                        picture = nil
+                        let got = await Pictures.shared.get(u)
+                        if !Task.isCancelled { picture = got }
+                    }
             } else { blank }
         }
         .frame(width: size, height: size)
@@ -40,17 +44,18 @@ struct Artwork: View {
 /// Show pictures: fetched once, made small (feeds send up to 3000 points), kept in memory, tried again when the net fails.
 actor Pictures {
     static let shared = Pictures()
-    private var kept: [URL: CGImage] = [:]
+    /// At most about 60 MB; the system empties it when memory is short.
+    private let kept = { let c = NSCache<NSURL, CGImage>(); c.totalCostLimit = 60_000_000; return c }()
     private var running: [URL: Task<CGImage?, Never>] = [:]
 
     func get(_ url: URL) async -> CGImage? {
-        if let k = kept[url] { return k }
+        if let k = kept.object(forKey: url as NSURL) { return k }
         // The fetch is its own task: a row that scrolls away does not break it off for the others.
         let task = running[url] ?? Task { await Self.fetch(url) }
         running[url] = task
         let image = await task.value
         running[url] = nil
-        if let image { if kept.count > 150 { kept.removeAll() }; kept[url] = image }
+        if let image { kept.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height) }
         return image
     }
     private static func fetch(_ url: URL) async -> CGImage? {

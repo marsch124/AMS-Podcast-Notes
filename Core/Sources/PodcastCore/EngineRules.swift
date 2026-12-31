@@ -41,6 +41,8 @@ public struct CommentListener: Equatable, Sendable {
     public var faintest = -50.0
     /// After a voice: only sound within this many dB of that voice is still him; the murmur of a room or a street is not.
     public var nearVoice = 15.0
+    /// How fast the remembered voice fades, in dB a second.
+    public var fade = 3.0
     /// The microphone's first moments are not measured.
     public var settle = 0.4
     /// Readings at or below this are no sound at all (a microphone that is not running yet).
@@ -72,7 +74,8 @@ public struct CommentListener: Equatable, Sendable {
             if last.count > inARow { last.removeFirst() }
             // What the last readings all reached: a single loud one does not count.
             let lasting = last.count >= inARow ? (last.min() ?? level) : -160
-            loudest = max(loudest, lasting)
+            // The remembered voice fades, so one bump or a loud first word does not set the bar for the whole comment.
+            loudest = max(loudest - fade * seconds, lasting)
             if elapsed > settle {
                 if let f = floor {
                     let enough = max(faintest, f + margin, heard ? loudest - nearVoice : -160)

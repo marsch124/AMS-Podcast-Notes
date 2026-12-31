@@ -16,6 +16,9 @@ final class NoteMaker {
 
     /// What this iPhone is doing for a note right now, when that is more than the note itself can say.
     private var lines: [String: String] = [:]
+    /// Why a recorded comment has no words yet, said on the note.
+    private var commentLines: [String: String] = [:]
+    func commentLine(for note: Note) -> String? { commentLines[note.id] }
     /// Asked by the player: are the seconds after this note's press still playing?
     @ObservationIgnored var isTailPlaying: ((Note) -> Bool)?
     @ObservationIgnored private var mine: Set<String>
@@ -309,7 +312,7 @@ final class NoteMaker {
         case .words(let text, let language):
             if text.isEmpty { store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.nothingHeard), language: language) }; return false }
             // The words are safe first; the summary may take a moment.
-            let summary = await Summariser.line(for: text, language: language)
+            let summary = await Words.summary(of: text, language: language)
             store.fillNote(id) { $0.setWords(state: .ready, words: text, summary: summary, language: language) }
         case .cannot(let language):
             store.fillNote(id) { $0.setWords(state: .soundOnly(WordsLanguage.cannot(language, device: Device.word))) }
@@ -343,11 +346,14 @@ final class NoteMaker {
             guard let folder = store.clipsFolder else { waits = true; continue }
             // A voice was heard in it, so it is never thrown away: no words in any language = kept as sound.
             var text = NoteWords.commentAsSound
-            switch await Words.best(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages)) {
+            // After a day it no longer waits for a language pack: the best hearing, or the sound alone.
+            let patient = Date().timeIntervalSince(note.pressedAt) < 86_400
+            switch await Words.best(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages), patient: patient) {
             case .words(let said, _): if !said.isEmpty { text = said }
-            case .later: waits = true; continue
+            case .later(let language): commentLines[id] = "Your comment waits for the \(WordsLanguage.name(language)) words from Apple"; waits = true; continue
             default: break
             }
+            commentLines[id] = nil
             guard store.fillNote(id, { $0.setWords(state: $0.state, comment: text) }) else { continue }
             // The sound of the comment is kept beside the note's sound bit, for every device.
             do { try await Files.moveIntoPlace(file, folder.appendingPathComponent(NoteWords.commentName(id))) } catch { waits = true }

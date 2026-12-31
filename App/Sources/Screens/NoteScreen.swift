@@ -67,6 +67,9 @@ struct NoteScreen: View {
                         }
                     }
                 }
+                if note.comment.trimmed.isEmpty, let waiting = noteMaker.commentLine(for: note) {
+                    card("What I said", id: "note-comment-waits") { Text(waiting).foregroundStyle(.secondary) }
+                }
                 ownWords(note)
                 actions(note)
                 if let paragonLine { Text(paragonLine).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("note-paragon-line") }
