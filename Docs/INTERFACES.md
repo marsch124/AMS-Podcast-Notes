@@ -89,6 +89,12 @@ The engine classes get the store in their `init` (`Player(store:downloads:noteMa
 - Engine quiet rule: `Engine.isQuiet` (`-sample` or `-uiTesting`) = no sound, microphone, speech or network; `Engine.plays` = iPhone/iPad and not quiet.
 - Shell: `AppParts.init` makes `downloads` before `feeds` and passes the new parameters; `PodcastNotesApp` has `@UIApplicationDelegateAdaptor(EngineAppDelegate.self)` (iOS) for episodes that finish loading while the app is closed. App Shortcut: `Engine/Shortcuts.swift`.
 
+**Fix round (31 Dec, after the review; nothing renamed)**
+- Core: `CommentListener` measures against a creeping noise level (no "surely a voice" level any more); `Press.mayKeep` / `Press.isForEnded`; `Clip.lengthsDiffer`; `Note.streamedLength` / `Note.soundMayBeOff` (kept in the note's `extra`, so no new file format); `DownloadCheck.isSound`; `WordsLanguage.best`; `NoteWords.waiting(why:)`, `episodeGone`, `episodeGoneNote`, `noSoundFile`, `storageFull`, `lockedNoRecording`, `advertsDiffer`. 36 tests.
+- `Player.waitingForInternet` (shown through `problem`); `Downloads.fetchAgainOnce(_:)`; `Words.best(from:languages:)`, `Words.Outcome.later`; `CommentRecorder.Result`; `Store.ownCopyOutOfReach`, `Store.showsComing`.
+- `KeepNoteIntent.perform` now gives the answer line as its dialog.
+- `NoteMaker.line(for:)` also gives `NoteWords.advertsDiffer` for a ready note whose loaded copy had another length.
+
 **The Keep intent** — `Shared/KeepIntent.swift`: `KeepNoteIntent` (an `AudioPlaybackIntent`, so it runs in the app's process) calls `KeepDoor.keep`, which `AppParts` points at `player.keep(from: .intent)`. The Control (`Extensions/Controls/Controls.swift`) only draws the button. The App Shortcut ("Keep that in Podcast Notes", "Keep the last half minute in Podcast Notes") is in `Engine/Shortcuts.swift`.
 
 ## Shell and look (for SCREENS)

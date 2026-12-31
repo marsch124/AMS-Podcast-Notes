@@ -144,6 +144,7 @@ final class Store {
         //    A small local file: read here, at once, so the first screen already shows the real data.
         var changed = false
         var unreadable = false
+        var outOfReach = false
         var own: Library?
         if !isTestRun {
             let account = Store.accountMark()
@@ -167,6 +168,10 @@ final class Store {
                         try? fm.moveItem(at: local, to: localDir.appendingPathComponent("Could not be read " + StoreFiles.stamp() + " " + local.lastPathComponent))
                         unreadable = true
                     }
+                } else if fm.fileExists(atPath: local.path) {
+                    // It is there but iOS does not hand it out (the iPhone was started and never unlocked, and
+                    // a button woke the app): wait for it — never write over it.
+                    outOfReach = true
                 }
             }
             if let account { d.set(account, forKey: "accountMark") }
@@ -174,6 +179,8 @@ final class Store {
         disk = Disk(testHome: testHome, localDir: localDir, accountChanged: changed)
         accountChanged = changed
         ownCopyUnreadable = unreadable
+        ownCopyOutOfReach = outOfReach
+        if outOfReach { waitForOwnCopy() }
         if let own { data = Library.merged(data, own) }
         // No first-start seed: a real first start is EMPTY. Only `-sample` fills the (temporary) data with the sample.
         // `-empty` shows the very first start.
@@ -198,6 +205,29 @@ final class Store {
     }
 
     private static let accountChangeOpen = "accountChangeOpen"
+
+    /// This device's own copy exists but could not be opened at the start (the iPhone is still locked since it was
+    /// switched on). Until it is read, it is never written — what it holds would be lost.
+    private(set) var ownCopyOutOfReach = false
+    /// Tries every few seconds; once it opens, what it holds is merged with what happened meanwhile.
+    private func waitForOwnCopy() {
+        Task { [weak self] in
+            while let self, self.ownCopyOutOfReach {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard let raw = try? Data(contentsOf: self.localURL) else {
+                    if !FileManager.default.fileExists(atPath: self.localURL.path) { self.ownCopyOutOfReach = false }
+                    continue
+                }
+                if let own = try? JSONDecoder.app.decode(Library.self, from: raw) { self.setData(Library.merged(self.data, own)) }
+                else if !raw.isEmpty {
+                    try? FileManager.default.moveItem(at: self.localURL, to: self.localURL.deletingLastPathComponent().appendingPathComponent("Could not be read " + StoreFiles.stamp() + " " + self.localURL.lastPathComponent))
+                    self.ownCopyUnreadable = true
+                }
+                self.ownCopyOutOfReach = false
+                self.scheduleSave()
+            }
+        }
+    }
 
     /// A short mark of the Apple account iCloud is signed in to (nil when signed out or iCloud Drive is off).
     /// (Apple: this token is safe to ask for on the screen's thread; it answers at once.)
@@ -328,6 +358,8 @@ final class Store {
                 if added > 0 { say("Brought in \(added) \(added == 1 ? "show" : "shows")") }
             }
         }
+        if showsComing != r.bringInComing { showsComing = r.bringInComing }
+        if r.bringInComing { lookForShowsAgain() }
         if safetyCopies != r.copies { safetyCopies = r.copies }
         if cloudState != r.cloudState { cloudState = r.cloudState }
         if !firstLookDone {
@@ -354,6 +386,19 @@ final class Store {
     private var startedEmpty = false
     /// `Bring in.json` is there but is not a list of shows; nil when all is well.
     private(set) var bringInProblem: String?
+    /// `Bring in.json` is on its way from iCloud: "Your shows are coming from iCloud".
+    private(set) var showsComing = false
+    private var showsLook: Task<Void, Never>?
+    /// While the list of shows is on its way, looks again every few seconds (iCloud does not always say when it landed).
+    private func lookForShowsAgain() {
+        guard showsLook == nil else { return }
+        showsLook = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.showsLook = nil
+            if self.showsComing { self.load() }
+        }
+    }
     /// iCloud is on but has not said yet what exists in the app's folder: an empty list may only look empty.
     private(set) var cloudSilent = false
     /// While looking, looks once more after 11 seconds (no iCloud event may come when there is no file at all).
@@ -400,6 +445,7 @@ final class Store {
             if cloudState == StoreFiles.cloudFull || (isTestRun && LaunchArg.has("-cloudFull")) { return "Your iCloud is full. Everything is safe on this \(Device.word), but your other devices do not get it. Free some space in iCloud." }
             if cloudState.hasPrefix("Upload failed") { return "iCloud did not take the last change. It is safe on this \(Device.word) and is sent again by itself." }
             if let bringInProblem { return bringInProblem }
+            if showsComing { return "Your shows are coming from iCloud." }
             if cloudSilent, data.holdsNothing { return "iCloud has not answered yet. If you have notes on another device, they show here as soon as it does." }
             if waitingToShare { return "Changes are waiting to be sent to iCloud." }
             return nil
@@ -527,9 +573,11 @@ final class Store {
     /// True when this device's own copy was really written.
     @discardableResult
     private func writeLocal() -> Bool {
-        guard !isTestRun, !needsUpdate, let bytes = try? JSONEncoder.app.encode(data) else { return false }
+        // Never over a copy that is there but could not be read yet (see `waitForOwnCopy`).
+        guard !isTestRun, !needsUpdate, !ownCopyOutOfReach, let bytes = try? JSONEncoder.app.encode(data) else { return false }
+        // Readable from the first unlock on: a press on the Lock Screen must find the notes with the iPhone locked.
         let ok = StallWatch.shared.during("this device's own copy") {
-            (try? bytes.write(to: localURL, options: [.atomic, .completeFileProtectionUnlessOpen])) != nil
+            (try? bytes.write(to: localURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
         }
         // Never silent: a change that could not even be kept on this device is said on the screen.
         let line = ok ? nil : "Could not save on this \(Device.word). Free some storage, then change something again."
@@ -851,6 +899,8 @@ final class Disk: @unchecked Sendable {
         var bringIn: [BringIn.Entry]?
         /// `Bring in.json` is there but cannot be read as a list of shows.
         var bringInUnreadable = false
+        /// `Bring in.json` is in iCloud but its content has not reached this device yet.
+        var bringInComing = false
         /// How long each piece took, for the start log.
         var times: [(String, TimeInterval)]
     }
@@ -929,6 +979,17 @@ final class Disk: @unchecked Sendable {
                     offline = try? JSONDecoder.app.decode(Library.self, from: raw)
                 }
             }
+            // Sound bits kept while iCloud was off lie in this device's own Clips folder: now that the shared
+            // folder is in iCloud they move there, so that every device gets them. One that is there already stays.
+            let ownClips = localDir.appendingPathComponent("Clips"), shared = p.home.appendingPathComponent("Clips")
+            if testHome == nil, p.inCloud, !accountChanged, ownClips.standardizedFileURL.path != shared.standardizedFileURL.path {
+                for file in (try? fm.contentsOfDirectory(at: ownClips, includingPropertiesForKeys: nil)) ?? [] where !file.lastPathComponent.hasPrefix(".") {
+                    let dest = shared.appendingPathComponent(file.lastPathComponent)
+                    if !fm.fileExists(atPath: dest.path), !fm.fileExists(atPath: shared.appendingPathComponent("." + file.lastPathComponent + ".icloud").path) {
+                        try? fm.setUbiquitous(true, itemAt: file, destinationURL: dest)
+                    }
+                }
+            }
         }
         let t = Date()
         let found = readShared(p)
@@ -941,9 +1002,11 @@ final class Disk: @unchecked Sendable {
         if fm.fileExists(atPath: inbox.path) {
             if Copies.isOnDevice(inbox), let raw = try? Data(contentsOf: inbox) {
                 if let list = BringIn.read(raw) { look.bringIn = list } else { look.bringInUnreadable = true }
-            } else { try? fm.startDownloadingUbiquitousItem(at: inbox) }
-        } else if p.inCloud, fm.fileExists(atPath: p.home.appendingPathComponent("." + BringIn.fileName + ".icloud").path) {
+            } else { try? fm.startDownloadingUbiquitousItem(at: inbox); look.bringInComing = p.inCloud }
+        } else if p.inCloud, fm.fileExists(atPath: p.home.appendingPathComponent("." + BringIn.fileName + ".icloud").path) || watcher?.cloudHasInbox == true {
+            // iCloud lists it, this device has not got it yet: ask for it, and say that the shows are on their way.
             try? fm.startDownloadingUbiquitousItem(at: inbox)
+            look.bringInComing = true
         }
         times = []
         return look
@@ -1217,6 +1280,9 @@ final class FileWatcher: NSObject, NSFilePresenter, @unchecked Sendable {
     var cloudListIsKnown: Bool { lock.lock(); defer { lock.unlock() }; return known }
     /// True when iCloud's list holds the file (whether or not it is on this device).
     var cloudHasFile: Bool { lock.lock(); defer { lock.unlock() }; return has }
+    /// True when iCloud's list holds `Bring in.json` (whether or not it is on this device).
+    var cloudHasInbox: Bool { lock.lock(); defer { lock.unlock() }; return hasInbox }
+    private var hasInbox = false
 
     init(url: URL, changed: @escaping () -> Void) {
         presentedItemURL = url
@@ -1236,7 +1302,7 @@ final class FileWatcher: NSObject, NSFilePresenter, @unchecked Sendable {
             if self.query == nil {
                 let q = NSMetadataQuery()
                 q.searchScopes = [NSMetadataQueryUbiquitousDataScope, NSMetadataQueryUbiquitousDocumentsScope]
-                q.predicate = NSPredicate(format: "%K == %@", NSMetadataItemFSNameKey, name)
+                q.predicate = NSPredicate(format: "%K == %@ OR %K == %@", NSMetadataItemFSNameKey, name, NSMetadataItemFSNameKey, BringIn.fileName)
                 NotificationCenter.default.addObserver(self, selector: #selector(self.queryUpdated(_:)), name: .NSMetadataQueryDidUpdate, object: q)
                 NotificationCenter.default.addObserver(self, selector: #selector(self.queryUpdated(_:)), name: .NSMetadataQueryDidFinishGathering, object: q)
                 self.query = q
@@ -1264,7 +1330,7 @@ final class FileWatcher: NSObject, NSFilePresenter, @unchecked Sendable {
         q.disableUpdates()
         for i in 0..<q.resultCount { if let item = q.result(at: i) as? NSMetadataItem, let n = item.value(forAttribute: NSMetadataItemFSNameKey) as? String { names.append(n) } }
         q.enableUpdates()
-        lock.lock(); known = true; has = names.contains { $0 == own }; lock.unlock()
+        lock.lock(); known = true; has = names.contains { $0 == own }; hasInbox = names.contains(BringIn.fileName); lock.unlock()
         changed()
         // The content often lands a moment after iCloud's list changed: one more look then.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.changed() }

@@ -37,15 +37,33 @@ final class EngineRulesTests: XCTestCase {
         // A steady noise (wind) is not a voice.
         var wind = CommentListener()
         XCTAssertEqual(feed(&wind, -30, for: 5), .stop(heard: false))
-        // He speaks at once, loudly, with nothing quiet before: still a voice.
+        // He speaks at once: the first small gap between his words shows what the noise is.
         var atOnce = CommentListener()
-        XCTAssertEqual(feed(&atOnce, -15, for: 2.5), .carryOn)
-        XCTAssertEqual(feed(&atOnce, -50, for: 2.5), .stop(heard: true))
+        XCTAssertEqual(feed(&atOnce, -15, for: 0.8), .carryOn)
+        XCTAssertEqual(feed(&atOnce, -45, for: 0.1), .carryOn)
+        XCTAssertEqual(feed(&atOnce, -15, for: 2), .carryOn)
+        XCTAssertEqual(feed(&atOnce, -45, for: 2.5), .stop(heard: true))
+    }
+
+    func testSteadyNoiseIsNeverAVoice() {
+        // The microphone wakes up with one dead reading, then steady traffic: that must not set the noise level.
+        var l = CommentListener()
+        XCTAssertEqual(l.hear(level: -160, for: 0.1), .carryOn)
+        XCTAssertEqual(feed(&l, -42, for: 5), .stop(heard: false))
+        XCTAssertEqual(l.elapsed, 3, accuracy: 0.11)
+        // Loud wind, as loud as a voice, is still no voice.
+        var wind = CommentListener()
+        XCTAssertEqual(feed(&wind, -18, for: 5), .stop(heard: false))
+        // A voice over the traffic is one.
+        var over = CommentListener()
+        _ = feed(&over, -42, for: 1)
+        XCTAssertEqual(feed(&over, -28, for: 3), .carryOn)
+        XCTAssertEqual(feed(&over, -42, for: 2.5), .stop(heard: true))
     }
 
     func testCommentIsThirtySecondsAtMost() {
         var l = CommentListener()
-        _ = feed(&l, -55, for: 0.3)
+        _ = feed(&l, -55, for: 0.6)
         XCTAssertEqual(feed(&l, -20, for: 40), .stop(heard: true))
         XCTAssertEqual(l.elapsed, 30, accuracy: 0.11)
     }
@@ -56,6 +74,46 @@ final class EngineRulesTests: XCTestCase {
         XCTAssertFalse(Press.isNew(last: t0, now: t0.addingTimeInterval(4.9)))
         XCTAssertTrue(Press.isNew(last: t0, now: t0.addingTimeInterval(5)))
         XCTAssertTrue(Press.isNew(last: t0, now: t0.addingTimeInterval(-60)))     // the clock was set back
+    }
+
+    func testAPressFromOutsideNeedsSomethingPlaying() {
+        XCTAssertTrue(Press.mayKeep(fromOutside: true, playing: true, pausedAt: nil, now: t0))
+        XCTAssertTrue(Press.mayKeep(fromOutside: true, playing: false, pausedAt: t0.addingTimeInterval(-240), now: t0))
+        XCTAssertFalse(Press.mayKeep(fromOutside: true, playing: false, pausedAt: t0.addingTimeInterval(-400), now: t0))
+        XCTAssertFalse(Press.mayKeep(fromOutside: true, playing: false, pausedAt: nil, now: t0))          // paused since before the app started
+        XCTAssertTrue(Press.mayKeep(fromOutside: false, playing: false, pausedAt: nil, now: t0))          // the big button
+        // Just after an episode's end the press belongs to that episode.
+        XCTAssertTrue(Press.isForEnded(endedAt: t0.addingTimeInterval(-4), now: t0, positionInNext: 4))
+        XCTAssertFalse(Press.isForEnded(endedAt: t0.addingTimeInterval(-40), now: t0, positionInNext: 40))
+        XCTAssertFalse(Press.isForEnded(endedAt: nil, now: t0, positionInNext: 2))
+    }
+
+    func testStreamedAndLoadedLength() {
+        XCTAssertFalse(Clip.lengthsDiffer(streamed: 2520, file: 2521.5))
+        XCTAssertTrue(Clip.lengthsDiffer(streamed: 2520, file: 2581))
+        XCTAssertFalse(Clip.lengthsDiffer(streamed: 0, file: 2581))          // not known: nothing to say
+        var n = Note(showID: "show_x", showTitle: "The Morning Desk", episodeKey: "e1", episodeTitle: "Why small routines stick", from: 100, to: 145, now: t0)
+        XCTAssertNil(n.streamedLength); XCTAssertFalse(n.soundMayBeOff)
+        n.streamedLength = 2520; n.soundMayBeOff = true
+        // It travels in the file and comes back, also through a version that does not know it.
+        let back = try! JSONDecoder.app.decode(Note.self, from: JSONEncoder.app.encode(n))
+        XCTAssertEqual(back.streamedLength, 2520); XCTAssertTrue(back.soundMayBeOff)
+    }
+
+    func testWhatIsNotAnEpisodeFile() {
+        XCTAssertTrue(DownloadCheck.isSound(kind: "audio/mpeg", bytes: 40_000_000))
+        XCTAssertTrue(DownloadCheck.isSound(kind: nil, bytes: 40_000_000))
+        XCTAssertFalse(DownloadCheck.isSound(kind: "text/html; charset=utf-8", bytes: 90_000))
+        XCTAssertFalse(DownloadCheck.isSound(kind: "audio/mpeg", bytes: 312))
+    }
+
+    func testWhichHearingOfACommentIsBelieved() {
+        XCTAssertEqual(WordsLanguage.best([("try the stretch", 0.9), ("trä de stretch", nil), ("drei", 0.2)]), 0)
+        XCTAssertEqual(WordsLanguage.best([("prova med stretchen", 0.31), ("Prova med stretchen i morgon.", nil)]), 1)
+        XCTAssertEqual(WordsLanguage.best([("", 0.9), ("  ", nil), ("Morgen ausprobieren", 0.4)]), 2)
+        XCTAssertNil(WordsLanguage.best([("", nil), ("", 0.8)]))
+        XCTAssertEqual(NoteWords.waiting(why: "No internet"), "No internet. Words come when the episode has loaded.")
+        XCTAssertEqual(NoteWords.waiting(why: ""), "Words come when the episode has loaded")
     }
 
     func testWhatANoteStillNeeds() {

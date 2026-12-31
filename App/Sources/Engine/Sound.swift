@@ -116,32 +116,38 @@ final class CommentRecorder {
     /// Before a new comment: an old "stop" does not count any more.
     func ready() { stopAsked = false }
 
-    /// True when a voice was heard and the recording lies at `url`. Otherwise nothing is left there.
-    func record(to url: URL) async -> Bool {
-        guard !stopAsked else { return false }
+    enum Result { case heard, nothing
+        /// iOS did not let the microphone start (the iPhone is locked, or another app holds it).
+        case refused }
+
+    /// `.heard`: a voice was heard and the recording lies at `url`. Otherwise nothing is left there.
+    func record(to url: URL) async -> Result {
+        guard !stopAsked else { return .nothing }
         try? FileManager.default.removeItem(at: url)
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
                                        AVEncoderBitRateKey: 32_000, AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue]
-        guard let r = try? AVAudioRecorder(url: url, settings: settings) else { return false }
+        guard let r = try? AVAudioRecorder(url: url, settings: settings) else { return .refused }
         r.isMeteringEnabled = true
-        guard r.record() else { return false }
+        guard r.record() else { try? FileManager.default.removeItem(at: url); return .refused }
         recorder = r; isRecording = true
         var listener = CommentListener()
-        var last = 0.0
+        var last = 0.0, refused = false, waited = 0.0
         while !stopAsked {
             try? await Task.sleep(for: .milliseconds(100))
-            guard r.isRecording else { break }       // iOS took the microphone away
-            r.updateMeters()
+            waited += 0.1
             let now = r.currentTime
+            // It said yes but nothing runs: iOS holds the microphone back (asked from a locked iPhone).
+            if !r.isRecording || (waited >= 0.7 && now < 0.05) { refused = listener.elapsed < 0.5; break }
+            r.updateMeters()
             let verdict = listener.hear(level: Double(r.averagePower(forChannel: 0)), for: max(0.05, now - last))
             last = now
             if verdict != .carryOn { break }
         }
         r.stop()
         recorder = nil; isRecording = false
-        if listener.heard { return true }
+        if listener.heard { return .heard }
         try? FileManager.default.removeItem(at: url)
-        return false
+        return refused ? .refused : .nothing
     }
 }
 

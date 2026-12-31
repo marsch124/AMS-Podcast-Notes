@@ -49,7 +49,7 @@ final class NoteMaker {
 
     /// Where a note stands, in plain words: what this iPhone is doing for it right now ("Words come when the
     /// episode has loaded", "Getting the German words ready"), else the note's own `statusLine`. nil = ready.
-    func line(for note: Note) -> String? { lines[note.id] ?? note.statusLine }
+    func line(for note: Note) -> String? { lines[note.id] ?? note.statusLine ?? (note.soundMayBeOff ? NoteWords.advertsDiffer : nil) }
 
     /// Tries a note again that failed or has sound only (or that another iPhone never finished).
     func retry(_ noteID: String) {
@@ -60,6 +60,10 @@ final class NoteMaker {
             if state != fresh.state, !self.store.fillNote(noteID, { $0.setWords(state: state) }) { return }
             self.adopt(noteID)
             self.fetchTried[note.episodeID] = nil
+            // A fetch that failed is asked for afresh — his tap is the "again".
+            if let downloads = self.downloads, case .failed = downloads.state(of: note.episodeID), let audio = self.store.data.episodes[note.episodeID]?.audio {
+                downloads.fetch(id: note.episodeID, audio: audio, auto: false)
+            }
             self.kick()
         }
     }
@@ -96,9 +100,12 @@ final class NoteMaker {
             again = false
             waits = false
             let notes = mine.compactMap { store.data.notes[$0] }.sorted { $0.pressedAt < $1.pressedAt }
-            for note in notes {
-                if note.isRemoved { forget(note.id); continue }
-                if await step(note.id) { waits = true }
+            // First every sound bit is cut (quick, and then the sound is safe); the words, which take long, after.
+            for words in [false, true] {
+                for note in notes {
+                    if store.data.notes[note.id]?.isRemoved ?? true { if !words { forget(note.id) }; continue }
+                    if await step(note.id, words: words) { waits = true }
+                }
             }
             if await comments() { waits = true }
         } while again
@@ -116,7 +123,7 @@ final class NoteMaker {
     }
 
     /// Does what one note needs now. True when it has to wait for something that no one will announce.
-    private func step(_ id: String) async -> Bool {
+    private func step(_ id: String, words: Bool) async -> Bool {
         // At most: take the sound bit in, cut, make words.
         for _ in 0..<4 {
             guard let note = store.data.notes[id], !note.isRemoved else { return false }
@@ -146,9 +153,22 @@ final class NoteMaker {
                 do {
                     let part = try await ClipCutter.cut(episode, from: note.from, to: note.to, into: made)
                     try await Files.moveIntoPlace(made, clip)
-                    guard store.fillNote(id, { $0.from = part.from; $0.to = part.to; $0.setWords(state: .makingWords, clipFile: Note.clipName(id)) }) else { return false }
+                    // He heard it from the internet; the loaded copy has another length (other adverts): say so.
+                    let off = Clip.lengthsDiffer(streamed: note.streamedLength ?? 0, file: part.length)
+                    guard store.fillNote(id, {
+                        $0.from = part.from; $0.to = part.to
+                        if off { $0.soundMayBeOff = true }
+                        $0.setWords(state: .makingWords, clipFile: Note.clipName(id))
+                    }) else { return false }
                 } catch {
                     Files.remove(made)
+                    // A file that cannot be opened is fetched once more before the note gives up.
+                    let broken: Bool
+                    switch error as? ClipCutter.Problem {
+                    case .tooShort?, .writing?: broken = false
+                    default: broken = true
+                    }
+                    if broken, downloads?.fetchAgainOnce(note.episodeID) == true { lines[id] = NoteWords.waitingForEpisode; return true }
                     store.fillNote(id) { $0.setWords(state: .failed(NoteWords.cutFailed)) }
                     return false
                 }
@@ -156,8 +176,8 @@ final class NoteMaker {
                 if note.state != .makingWords || note.clipFile.isEmpty {
                     guard store.fillNote(id, { $0.setWords(state: .makingWords, clipFile: Note.clipName(id)) }) else { return false }
                 }
-                await makeWords(note, clip: clip)
-                return false
+                guard words else { return false }       // its turn comes in the second round
+                return await makeWords(note, clip: clip)
             }
         }
         return false
@@ -186,14 +206,21 @@ final class NoteMaker {
             guard ask() else { return false }
             lines[id] = NoteWords.waitingForEpisode
         case .failed(let why):
-            // Tried again every ten minutes, not in a loop.
+            // The episode was taken off the internet: waiting will not bring it.
+            if why == NoteWords.episodeGone {
+                lines[id] = nil
+                store.fillNote(id) { $0.setWords(state: .failed(NoteWords.episodeGoneNote)) }
+                return false
+            }
+            // Tried again every ten minutes, not in a loop. Meanwhile the note says the real reason.
             if fetchTried[episodeID].map({ Date().timeIntervalSince($0) > 600 }) ?? true { guard ask() else { return false } }
-            lines[id] = why == Feeds.noInternet ? "No internet. \(NoteWords.waitingForEpisode)." : NoteWords.waitingForEpisode
+            lines[id] = NoteWords.waiting(why: why)
         }
         return true
     }
 
-    private func makeWords(_ note: Note, clip: URL) async {
+    /// True when the note has to wait (its language is still being fetched).
+    private func makeWords(_ note: Note, clip: URL) async -> Bool {
         let id = note.id
         #if os(iOS)
         let show = store.data.show(note.showID)?.language ?? ""
@@ -203,8 +230,11 @@ final class NoteMaker {
         }
         lines[id] = nil
         switch outcome {
+        case .later(let language):
+            lines[id] = WordsLanguage.gettingReady(language)
+            return true
         case .words(let text, let language):
-            if text.isEmpty { store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.nothingHeard), language: language) }; return }
+            if text.isEmpty { store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.nothingHeard), language: language) }; return false }
             // The words are safe first; the summary may take a moment.
             let summary = await Summariser.line(for: text, language: language)
             store.fillNote(id) { $0.setWords(state: .ready, words: text, summary: summary, language: language) }
@@ -215,8 +245,10 @@ final class NoteMaker {
         case .failed:
             store.fillNote(id) { $0.setWords(state: .failed(NoteWords.wordsFailed)) }
         }
+        return false
         #else
         lines[id] = nil
+        return false
         #endif
     }
 
@@ -229,18 +261,19 @@ final class NoteMaker {
         for file in files {
             let id = file.deletingPathExtension().lastPathComponent
             guard let note = store.data.notes[id] else {
-                // The notes are not read yet — or the note is gone for good.
-                if store.hasReadSharedFile { Files.remove(file) } else { waits = true }
+                // The notes are not read yet (also: this iPhone's own copy is still locked) — the comment waits.
+                // Only when everything is read and the note is truly gone, its comment goes too.
+                if store.hasReadSharedFile, !store.ownCopyOutOfReach { Files.remove(file) } else { waits = true }
                 continue
             }
             if note.isRemoved { Files.remove(file); continue }
             guard let folder = store.clipsFolder else { waits = true; continue }
-            let outcome = await Words.make(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages)) { _ in }
+            // A voice was heard in it, so it is never thrown away: no words in any language = kept as sound.
             var text = NoteWords.commentAsSound
-            if case .words(let said, _) = outcome {
-                // A voice was heard but no word in it: nothing to keep.
-                if said.isEmpty { Files.remove(file); continue }
-                text = said
+            switch await Words.best(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages)) {
+            case .words(let said, _): if !said.isEmpty { text = said }
+            case .later: waits = true; continue
+            default: break
             }
             guard store.fillNote(id, { $0.setWords(state: $0.state, comment: text) }) else { continue }
             // The sound of the comment is kept beside the note's sound bit, for every device.

@@ -21,8 +21,10 @@ struct KeepNoteIntent: AudioPlaybackIntent {
     init() {}
 
     @MainActor
-    func perform() async throws -> some IntentResult {
-        _ = KeepDoor.keep?()
-        return .result()
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        // The answer line ("Kept", "Nothing is playing", "Not kept …") is what Siri says and what Shortcuts
+        // shows. The app's own voice is silent while Siri holds the sound, so nothing is said twice.
+        let line = KeepDoor.keep?() ?? ""
+        return .result(dialog: IntentDialog(stringLiteral: line.isEmpty ? "Kept" : line))
     }
 }

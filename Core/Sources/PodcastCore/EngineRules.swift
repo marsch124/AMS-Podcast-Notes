@@ -17,8 +17,10 @@ public enum Loudness {
 
 /// Listens for the end of his spoken comment. Fed with the microphone's level many times a second, it says when
 /// to stop: about 2 s after he stopped speaking, after about 3 s when he says nothing, at most after 30 s.
-/// "Speaking" is measured against the quietest moment heard so far, so that a steady noise (wind, the car) is
-/// not taken for a voice.
+/// "Speaking" is measured against the noise around him: the quietest level of the last moments, which follows a
+/// drop at once and creeps up slowly. So a steady noise (wind, traffic, the car) never counts as a voice, however
+/// loud it is. The first 0.4 s (the microphone waking up) and dead readings (−90 dB and below) say nothing about
+/// the noise.
 public struct CommentListener: Equatable, Sendable {
     public enum Verdict: Equatable, Sendable {
         case carryOn
@@ -30,30 +32,37 @@ public struct CommentListener: Equatable, Sendable {
     /// Seconds to wait for the first word.
     public var waitForFirstWord = 3.0
     public var longest = 30.0
-    /// A voice is at least this many dB above the quietest moment …
+    /// A voice is at least this many dB above the noise …
     public var margin = 10.0
     /// … and never quieter than this (dB below full).
     public var faintest = -50.0
-    /// Louder than this counts as a voice even with nothing quiet to compare it with (he spoke at once).
-    public var surelyVoice = -22.0
+    /// The microphone's first moments are not measured.
+    public var settle = 0.4
+    /// Readings at or below this are no sound at all (a microphone that is not running yet).
+    public var dead = -90.0
+    /// How fast the noise level may creep up, in dB a second.
+    public var rise = 0.5
 
     public private(set) var elapsed = 0.0
     public private(set) var heard = false
     private var quietFor = 0.0
-    private var floor = 0.0
-    private var loudest = -120.0
-    private var hasFloor = false
+    private var floor: Double?
 
     public init() {}
 
     /// One reading of the microphone: its level in dB below full, and how many seconds it stands for.
     public mutating func hear(level: Double, for seconds: Double) -> Verdict {
-        let level = level.isFinite ? min(0, max(-120, level)) : -120
-        elapsed += max(0, seconds)
-        if !hasFloor || level < floor { floor = level; hasFloor = true }
-        loudest = max(loudest, level)
-        let isVoice = level >= faintest && (level >= floor + margin || level >= surelyVoice)
-        if isVoice { heard = true; quietFor = 0 } else { quietFor += max(0, seconds) }
+        let level = level.isFinite ? min(0, max(-160, level)) : -160
+        let seconds = max(0, seconds)
+        elapsed += seconds
+        var isVoice = false
+        if level > dead, elapsed > settle {
+            if let f = floor {
+                isVoice = level >= faintest && level >= f + margin
+                floor = min(level, f + rise * seconds)
+            } else { floor = level }
+        }
+        if isVoice { heard = true; quietFor = 0 } else { quietFor += seconds }
         if elapsed >= longest { return .stop(heard: heard) }
         if heard { return quietFor >= quietToStop ? .stop(heard: true) : .carryOn }
         return elapsed >= waitForFirstWord ? .stop(heard: false) : .carryOn
@@ -67,6 +76,59 @@ public enum Press {
         guard let last else { return true }
         let since = now.timeIntervalSince(last)
         return since < 0 || since >= seconds
+    }
+}
+
+public extension Press {
+    /// How long after a pause a button outside the app (headphones, watch, Lock Screen, Siri) still keeps a note.
+    static let pausedFor = 300.0
+    /// A press from outside the app only counts while the podcast plays or was paused a moment ago; an episode
+    /// left paused since yesterday is "Nothing is playing". The big button in the app always counts.
+    static func mayKeep(fromOutside: Bool, playing: Bool, pausedAt: Date?, now: Date) -> Bool {
+        guard fromOutside, !playing else { return true }
+        guard let pausedAt else { return false }
+        let since = now.timeIntervalSince(pausedAt)
+        return since >= 0 && since <= pausedFor
+    }
+    /// The episode ended a moment ago and the next one has only just begun: the press was meant for the end of
+    /// the one before.
+    static func isForEnded(endedAt: Date?, now: Date, positionInNext: Double, within seconds: Double = 15) -> Bool {
+        guard let endedAt else { return false }
+        let since = now.timeIntervalSince(endedAt)
+        return since >= 0 && since <= seconds && positionInNext <= seconds
+    }
+}
+
+public extension Clip {
+    /// The loaded file is not as long as what was playing from the internet (other adverts were put in): the
+    /// kept part may be a little off.
+    static func lengthsDiffer(streamed: Double, file: Double, by seconds: Double = 2) -> Bool {
+        streamed > 0 && file > 0 && abs(streamed - file) > seconds
+    }
+}
+
+public extension Note {
+    private static let streamedKey = "streamedLength", offKey = "soundMayBeOff"
+    /// How long the episode was as it played from the internet when he pressed; nil when it played from its file.
+    var streamedLength: Double? {
+        get { if case .number(let n)? = extra[Note.streamedKey] { return n }; return nil }
+        set { extra[Note.streamedKey] = newValue.map { .number($0) } }
+    }
+    /// The loaded copy of the episode had another length than the one he heard.
+    var soundMayBeOff: Bool {
+        get { extra[Note.offKey] == .bool(true) }
+        set { extra[Note.offKey] = newValue ? .bool(true) : nil }
+    }
+}
+
+/// Is what came down an episode's sound at all?
+public enum DownloadCheck {
+    public static let smallest = 20_000
+    /// A page of text (an error page, a sign-in page) or a file of a few bytes is not an episode.
+    public static func isSound(kind: String?, bytes: Int) -> Bool {
+        let k = (kind ?? "").lowercased()
+        if k.hasPrefix("text/") || k.contains("html") || k.contains("json") || k.contains("xml") { return false }
+        return bytes >= smallest
     }
 }
 
@@ -142,6 +204,17 @@ public enum WordsLanguage {
         guard !c.isEmpty, let n = Locale(identifier: "en").localizedString(forLanguageCode: c), !n.isEmpty else { return "These" }
         return n
     }
+    /// One sound heard in several languages: which hearing to believe. Empty hearings are out; then the one the
+    /// engine itself was surest of (0 … 1; an engine that does not say counts as half sure); the earlier on a tie.
+    /// nil when every hearing is empty.
+    public static func best(_ hearings: [(text: String, confidence: Double?)]) -> Int? {
+        var pick: Int?, top = -1.0
+        for (i, h) in hearings.enumerated() where !h.text.trimmed.isEmpty {
+            let sure = min(1, max(0, h.confidence ?? 0.5))
+            if sure > top { top = sure; pick = i }
+        }
+        return pick
+    }
     /// The plain sentence on a note whose words cannot be made.
     public static func cannot(_ language: String, device: String = "iPhone") -> String {
         "Sound kept. \(name(language)) words cannot be made on this \(device)."
@@ -207,6 +280,18 @@ public enum NoteWords {
     /// Written once, on the first note it happens to.
     public static let microphoneOff = "No spoken comment: the microphone is switched off for Podcast Notes in the iPhone's Settings."
     public static let waitingForEpisode = "Words come when the episode has loaded"
+    /// A waiting note says why it waits ("No internet", the storage is full).
+    public static func waiting(why: String) -> String {
+        var w = why.trimmed
+        while w.hasSuffix(".") { w.removeLast() }
+        return w.isEmpty ? waitingForEpisode : w + ". " + waitingForEpisode + "."
+    }
+    public static let episodeGone = "This episode is not there any more."
+    public static let episodeGoneNote = "The episode is not there any more, so its sound could not be kept."
+    public static let noSoundFile = "This episode could not be loaded: its address gave no sound file."
+    public static let storageFull = "This episode could not be kept: the iPhone's storage may be full."
+    public static let lockedNoRecording = "The iPhone does not record while it is locked. Add your own words here."
+    public static let advertsDiffer = "Adverts differ in the loaded copy: this bit may be a little off"
     public static let nothingHeard = "Sound kept. No words were heard in it."
     public static let speechOff = "Sound kept. Speech recognition is switched off for Podcast Notes in the iPhone's Settings."
     public static let cutFailed = "The sound could not be cut out of the episode. Tap Try again."

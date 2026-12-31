@@ -45,45 +45,91 @@ enum Words {
         case speechOff
         /// It should work but did not; "Try again" may help.
         case failed
+        /// The language's pack is still being fetched from Apple: tried again later, by itself.
+        case later(language: String)
     }
+    /// One language's try.
+    private enum Heard: Sendable { case text(String, sure: Double?), cannot, off, failed, later }
+    private struct PackNotYet: Error {}
 
-    /// Tries the languages in turn: Apple's new transcriber where it knows the language, else Apple's dictation model
-    /// (Swedish and many more), each with its pack fetched from Apple when needed — `gettingReady` is told —, else the
-    /// older on-device recognizer, else it says it cannot.
+    /// Tries the languages in turn and takes the first that runs: Apple's new transcriber where it knows the
+    /// language, else Apple's dictation model (Swedish and many more), each with its pack fetched from Apple when
+    /// needed — `gettingReady` is told —, else the older on-device recognizer, else it says it cannot.
     static func make(from file: URL, languages: [String], gettingReady: @escaping @Sendable (String) -> Void) async -> Outcome {
-        var failed = false, off = false
+        var failed = false, off = false, later: String?
         for language in languages {
-            let locale = Locale(identifier: WordsLanguage.locale(language))
-            if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
-               known.language.languageCode == locale.language.languageCode {
-                do { return .words(try await transcribe(file, locale: known, language: language, gettingReady: gettingReady).trimmed, language: language) }
-                catch { failed = true }
-            }
-            else if let known = await DictationTranscriber.supportedLocale(equivalentTo: locale),
-                    known.language.languageCode == locale.language.languageCode {
-                do { return .words(try await dictate(file, locale: known, language: language, gettingReady: gettingReady).trimmed, language: language) }
-                catch { failed = true }
-            }
-            switch await recognise(file, locale: locale) {
-            case .text(let t): return .words(t.trimmed, language: language)
+            switch await hear(file, language: language, gettingReady: gettingReady) {
+            case .text(let t, _): return .words(t, language: language)
             case .failed: failed = true
             case .off: off = true
+            case .later: later = later ?? language
             case .cannot: break
             }
         }
+        if let later { return .later(language: later) }
         if off { return .speechOff }
         return failed ? .failed : .cannot(language: languages.first ?? "")
     }
 
+    /// For his spoken comment, whose language nobody names: heard in each of his languages, and the hearing the
+    /// engine itself is surest of is taken (`WordsLanguage.best`). Empty words when no language heard any.
+    static func best(from file: URL, languages: [String]) async -> Outcome {
+        var hearings: [(text: String, confidence: Double?)] = [], names: [String] = []
+        var failed = false, off = false, later: String?
+        for language in languages {
+            switch await hear(file, language: language, gettingReady: { _ in }) {
+            case .text(let t, let sure): hearings.append((t, sure)); names.append(language)
+            case .failed: failed = true
+            case .off: off = true
+            case .later: later = later ?? language
+            case .cannot: break
+            }
+        }
+        if let pick = WordsLanguage.best(hearings) { return .words(hearings[pick].text, language: names[pick]) }
+        // A language that might have understood him is not ready yet: wait for it before giving up.
+        if let later { return .later(language: later) }
+        if !hearings.isEmpty { return .words("", language: names[0]) }
+        if off { return .speechOff }
+        return failed ? .failed : .cannot(language: languages.first ?? "")
+    }
+
+    private static func hear(_ file: URL, language: String, gettingReady: @escaping @Sendable (String) -> Void) async -> Heard {
+        let locale = Locale(identifier: WordsLanguage.locale(language))
+        var failed = false
+        if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
+           known.language.languageCode == locale.language.languageCode {
+            do { let (t, sure) = try await transcribe(file, locale: known, language: language, gettingReady: gettingReady); return .text(t.trimmed, sure: sure) }
+            catch is PackNotYet { return .later }
+            catch { failed = true }
+        }
+        else if let known = await DictationTranscriber.supportedLocale(equivalentTo: locale),
+                known.language.languageCode == locale.language.languageCode {
+            do { return .text(try await dictate(file, locale: known, language: language, gettingReady: gettingReady).trimmed, sure: nil) }
+            catch is PackNotYet { return .later }
+            catch { failed = true }
+        }
+        switch await recognise(file, locale: locale) {
+        case .text(let t): return .text(t.trimmed, sure: nil)
+        case .failed: return .failed
+        case .off: return .off
+        case .cannot: return failed ? .failed : .cannot
+        }
+    }
+
     // MARK: SpeechAnalyzer (the transcriber: English, German …; the dictation model: Swedish …)
 
-    private static func transcribe(_ file: URL, locale: Locale, language: String, gettingReady: @escaping @Sendable (String) -> Void) async throws -> String {
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
-        return try await run(transcriber, on: file, language: language, gettingReady: gettingReady) {
+    private static func transcribe(_ file: URL, locale: Locale, language: String, gettingReady: @escaping @Sendable (String) -> Void) async throws -> (String, Double?) {
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.transcriptionConfidence])
+        let sure = Sureness()
+        let text = try await run(transcriber, on: file, language: language, gettingReady: gettingReady) {
             var text = ""
-            for try await piece in transcriber.results { text += String(piece.text.characters) }
+            for try await piece in transcriber.results {
+                text += String(piece.text.characters)
+                for r in piece.text.runs { if let c = r.transcriptionConfidence { sure.add(c, letters: piece.text[r.range].characters.count) } }
+            }
             return text
         }
+        return (text, sure.mean)
     }
 
     private static func dictate(_ file: URL, locale: Locale, language: String, gettingReady: @escaping @Sendable (String) -> Void) async throws -> String {
@@ -99,7 +145,13 @@ enum Words {
                             collect: @escaping @Sendable () async throws -> String) async throws -> String {
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
             gettingReady(language)
-            try await request.downloadAndInstall()
+            // The pack comes from Apple. It is waited for two minutes; after that the fetch goes on by itself
+            // and the note is tried again later.
+            switch await Packs.shared.install(WordsLanguage.locale(language), request) {
+            case .here: break
+            case .notYet: throw PackNotYet()
+            case .failed: throw Problem.pack
+            }
         }
         let analyzer = SpeechAnalyzer(modules: [module])
         let audio = try AVAudioFile(forReading: file)
@@ -113,6 +165,36 @@ enum Words {
             throw error
         }
         return try await heard
+    }
+    private enum Problem: Error { case pack }
+
+    /// How sure the transcriber was, over all its words.
+    private final class Sureness: @unchecked Sendable {
+        private let lock = NSLock()
+        private var sum = 0.0, letters = 0
+        func add(_ c: Double, letters n: Int) { lock.lock(); sum += c * Double(n); letters += n; lock.unlock() }
+        var mean: Double? { lock.lock(); defer { lock.unlock() }; return letters > 0 ? sum / Double(letters) : nil }
+    }
+
+    /// The language packs being fetched: one fetch per language, which outlives the note that asked for it.
+    private actor Packs {
+        static let shared = Packs()
+        enum Answer { case here, notYet, failed }
+        private var state: [String: Answer] = [:]
+
+        func install(_ key: String, _ request: AssetInstallationRequest, wait seconds: Double = 120) async -> Answer {
+            if state[key] != .notYet {
+                state[key] = .notYet
+                Task { await self.finished(key, (try? await request.downloadAndInstall()) != nil) }
+            }
+            let until = Date().addingTimeInterval(seconds)
+            while Date() < until {
+                if let s = state[key], s != .notYet { state[key] = nil; return s }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            return .notYet
+        }
+        private func finished(_ key: String, _ ok: Bool) { state[key] = ok ? .here : .failed }
     }
 
     // MARK: The older recognizer (when the two above do not know the language, or failed)

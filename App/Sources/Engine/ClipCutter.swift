@@ -8,8 +8,8 @@ enum ClipCutter {
     enum Problem: Error { case noSound, tooShort, reading, writing }
 
     /// Writes `dest` (which must not exist). Gives back the part that was really cut — the file may be shorter
-    /// than the feed said.
-    static func cut(_ source: URL, from: Double, to: Double, into dest: URL) async throws -> (from: Double, to: Double) {
+    /// than the feed said — and how long the whole file is.
+    static func cut(_ source: URL, from: Double, to: Double, into dest: URL) async throws -> (from: Double, to: Double, length: Double) {
         // Exact times also in an mp3 whose bit rate changes.
         let asset = AVURLAsset(url: source, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw Problem.noSound }
@@ -50,7 +50,7 @@ enum ClipCutter {
             try? FileManager.default.removeItem(at: dest)
             throw error
         }
-        return (start, end)
+        return (start, end, length.isFinite ? length : 0)
     }
 
     /// The reader and the writer, used on one background thread only.

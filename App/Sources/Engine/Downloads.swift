@@ -19,6 +19,8 @@ final class Downloads {
         var here = false
         var failed: String?
         var addedAt = Date()
+        /// The file could not be opened and was fetched once more already (never in a loop).
+        var again: Bool?
     }
 
     private var states: [String: DownloadState] = [:]
@@ -128,10 +130,26 @@ final class Downloads {
         try? FileManager.default.removeItem(at: resume)
         task.taskDescription = id
         tasks[id] = task
-        entries[id] = Entry(file: entries[id]?.file ?? Downloads.fileName(id, address: url, kind: nil), audio: audio, auto: auto)
+        entries[id] = Entry(file: entries[id]?.file ?? Downloads.fileName(id, address: url, kind: nil), audio: audio, auto: auto, again: entries[id]?.again)
         states[id] = .loading(0)
         task.resume()
         save()
+    }
+
+    /// A file that is here but cannot be opened (cut short, or not sound at all): it goes and is fetched again —
+    /// once. False when that was tried before: then the episode itself is the trouble.
+    func fetchAgainOnce(_ id: String) -> Bool {
+        guard Engine.plays, let e = entries[id], e.again != true else { return false }
+        tasks.removeValue(forKey: id)?.cancel()
+        try? FileManager.default.removeItem(at: Downloads.folder.appendingPathComponent(e.file))
+        try? FileManager.default.removeItem(at: Downloads.resumeFile(id))
+        states[id] = nil
+        entries[id]?.here = false
+        entries[id]?.again = true
+        fetch(id: id, audio: e.audio, auto: false)
+        entries[id]?.again = true
+        changed()
+        return true
     }
 
     /// After a feed was read: the newest episodes he has not played come by themselves (Settings says how many).
@@ -205,11 +223,15 @@ final class Downloads {
         states[id] = .loading(part)
     }
     private func arrived(_ id: String, _ taskID: Int, _ file: String) {
-        guard isCurrent(id, taskID), var e = entries[id] else {
+        // A whole file for an episode that is wanted counts, whichever fetch brought it; a newer fetch of the
+        // same episode is not needed any more.
+        guard var e = entries[id], states[id] != .here || localFile(for: id) == nil else {
             // Nobody wants it any more (removed while loading).
             if entries[id] == nil { try? FileManager.default.removeItem(at: Downloads.folder.appendingPathComponent(file)) }
             return
         }
+        if let newer = tasks[id], newer.taskIdentifier != taskID { newer.cancel() }
+        try? FileManager.default.removeItem(at: Downloads.resumeFile(id))
         tasks[id] = nil
         e.file = file; e.here = true; e.failed = nil
         entries[id] = e
@@ -283,7 +305,13 @@ private final class DownloadCourier: NSObject, URLSessionDownloadDelegate, @unch
         lock.lock(); settled.insert(taskID); lock.unlock()
         let http = downloadTask.response as? HTTPURLResponse
         if let code = http?.statusCode, !(200..<300).contains(code) {
-            failed?(id, taskID, code == 404 || code == 410 ? "This episode is not there any more." : "This episode could not be loaded.", false)
+            failed?(id, taskID, code == 404 || code == 410 ? NoteWords.episodeGone : "This episode could not be loaded.", false)
+            return
+        }
+        // An error page or a few bytes instead of the episode.
+        let size = (try? FileManager.default.attributesOfItem(atPath: location.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard DownloadCheck.isSound(kind: http?.mimeType, bytes: size) else {
+            failed?(id, taskID, NoteWords.noSoundFile, false)
             return
         }
         // The file must be moved before this returns: iOS removes it right after.
@@ -295,7 +323,7 @@ private final class DownloadCourier: NSObject, URLSessionDownloadDelegate, @unch
             try fm.moveItem(at: location, to: dest)
             arrived?(id, taskID, name)
         } catch {
-            failed?(id, taskID, "This episode could not be kept: the iPhone's storage may be full.", false)
+            failed?(id, taskID, NoteWords.storageFull, false)
         }
     }
 
