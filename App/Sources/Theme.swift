@@ -130,7 +130,7 @@ struct SoftButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.labelStyle(TightLabel()).font(.body.weight(.medium)).lineLimit(1)
             .foregroundStyle(Theme.ink(colour, scheme))
-            .padding(.horizontal, 8).padding(.vertical, 4)
+            .padding(.horizontal, 8).padding(.vertical, 3)
             .background(Theme.wash(colour, scheme), in: Capsule())
             .opacity(configuration.isPressed || !enabled ? 0.55 : 1)
             // Drawn small, but a finger gets the full 44 points.

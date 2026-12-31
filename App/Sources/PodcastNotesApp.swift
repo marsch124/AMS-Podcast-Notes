@@ -123,6 +123,7 @@ private struct AppCommands: Commands {
 struct RootView: View {
     @Environment(Store.self) private var store
     @Environment(Desk.self) private var desk
+    @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var phase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var width
@@ -135,12 +136,22 @@ struct RootView: View {
         #endif
     }
 
+    /// Above the tab bar, and above the small player when it is there.
+    private var undoLift: CGFloat {
+        #if os(iOS)
+        let small: CGFloat = player.current != nil && desk.part != .listen && desk.part != .settings ? 52 : 0
+        return (isNarrow ? 60 : 14) + small
+        #else
+        return 14
+        #endif
+    }
+
     var body: some View {
         @Bindable var desk = desk
         Group { if isNarrow { tabs } else { sidebar } }
             .tint(desk.part.colour)
             .notSavedAlert(onSheet: false)
-            .overlay(alignment: .bottom) { UndoBar().padding(.bottom, isNarrow ? 60 : 14) }
+            .overlay(alignment: .bottom) { UndoBar().padding(.bottom, undoLift) }
             .sheet(isPresented: $desk.showsSettings) { SettingsScreen(isSheet: true).notSavedAlert().testLook() }
             .onOpenURL { desk.open($0) }
             // A narrow window has no Settings tab: it opens as a page on top instead.
