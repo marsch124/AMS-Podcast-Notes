@@ -13,7 +13,7 @@ public enum ChangeLog {
             "Press Keep on the screen, triple press the AirPods, press back on the Garmin, use the Lock Screen button or the Action button, or ask Siri.",
             "A voice says “Kept”. Then the podcast waits for your own spoken comment.",
             "The iPhone turns the kept part into words, and one line sums it up. Nothing is sent away for this.",
-            "Swedish: when the iPhone cannot make the words, the note keeps its sound and its time.",
+            "English, German and Swedish words. When no words can be made, the note keeps its sound and its time.",
             "Notes stand under their episode, with search. Play the bit again, add your own words, copy, share, or send it to PARAGON.",
             "Your shows, new episodes by themselves, a queue you drag, speed, and a sleep timer.",
             "The Mac shows, searches and plays your notes. They come through iCloud.",

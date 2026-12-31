@@ -47,8 +47,9 @@ enum Words {
         case failed
     }
 
-    /// Tries the languages in turn: Apple's new transcriber where it knows the language (its pack is fetched
-    /// from Apple when needed — `gettingReady` is told), else the older on-device recognizer, else it says it cannot.
+    /// Tries the languages in turn: Apple's new transcriber where it knows the language, else Apple's dictation model
+    /// (Swedish and many more), each with its pack fetched from Apple when needed — `gettingReady` is told —, else the
+    /// older on-device recognizer, else it says it cannot.
     static func make(from file: URL, languages: [String], gettingReady: @escaping @Sendable (String) -> Void) async -> Outcome {
         var failed = false, off = false
         for language in languages {
@@ -56,6 +57,11 @@ enum Words {
             if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
                known.language.languageCode == locale.language.languageCode {
                 do { return .words(try await transcribe(file, locale: known, language: language, gettingReady: gettingReady).trimmed, language: language) }
+                catch { failed = true }
+            }
+            else if let known = await DictationTranscriber.supportedLocale(equivalentTo: locale),
+                    known.language.languageCode == locale.language.languageCode {
+                do { return .words(try await dictate(file, locale: known, language: language, gettingReady: gettingReady).trimmed, language: language) }
                 catch { failed = true }
             }
             switch await recognise(file, locale: locale) {
@@ -69,21 +75,35 @@ enum Words {
         return failed ? .failed : .cannot(language: languages.first ?? "")
     }
 
-    // MARK: SpeechAnalyzer (English, German … — not Swedish)
+    // MARK: SpeechAnalyzer (the transcriber: English, German …; the dictation model: Swedish …)
 
     private static func transcribe(_ file: URL, locale: Locale, language: String, gettingReady: @escaping @Sendable (String) -> Void) async throws -> String {
         let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
-        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            gettingReady(language)
-            try await request.downloadAndInstall()
-        }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let audio = try AVAudioFile(forReading: file)
-        async let heard: String = {
+        return try await run(transcriber, on: file, language: language, gettingReady: gettingReady) {
             var text = ""
             for try await piece in transcriber.results { text += String(piece.text.characters) }
             return text
-        }()
+        }
+    }
+
+    private static func dictate(_ file: URL, locale: Locale, language: String, gettingReady: @escaping @Sendable (String) -> Void) async throws -> String {
+        let transcriber = DictationTranscriber(locale: locale, preset: .longDictation)
+        return try await run(transcriber, on: file, language: language, gettingReady: gettingReady) {
+            var text = ""
+            for try await piece in transcriber.results where piece.isFinal { text += String(piece.text.characters) }
+            return text
+        }
+    }
+
+    private static func run(_ module: any SpeechModule, on file: URL, language: String, gettingReady: @escaping @Sendable (String) -> Void,
+                            collect: @escaping @Sendable () async throws -> String) async throws -> String {
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
+            gettingReady(language)
+            try await request.downloadAndInstall()
+        }
+        let analyzer = SpeechAnalyzer(modules: [module])
+        let audio = try AVAudioFile(forReading: file)
+        async let heard: String = collect()
         do {
             if let last = try await analyzer.analyzeSequence(from: audio) { try await analyzer.finalizeAndFinish(through: last) }
             else { await analyzer.cancelAndFinishNow() }
@@ -95,7 +115,7 @@ enum Words {
         return try await heard
     }
 
-    // MARK: The older recognizer (Swedish, when the iPhone has it on the device)
+    // MARK: The older recognizer (when the two above do not know the language, or failed)
 
     private enum Old: Sendable { case text(String), cannot, off, failed }
 

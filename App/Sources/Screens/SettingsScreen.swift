@@ -167,7 +167,7 @@ struct LimitsScreen: View {
     private let lines: [(id: String, symbol: String, title: String, detail: String)] = [
         ("here", "headphones", "Only podcasts played in Podcast Notes", "A press while another app plays keeps nothing."),
         ("device", "iphone", "The words are made on this iPhone", "Nothing is sent anywhere, and it costs nothing."),
-        ("swedish", "waveform", "Swedish may be sound only", "When the iPhone cannot make Swedish words, the note keeps its sound and its time."),
+        ("swedish", "waveform", "Swedish words may be less exact", "They come from Apple’s dictation. When no words can be made, the note keeps its sound and its time."),
         ("later", "clock", "The words appear a little after the press", "The sound is kept at once; the words follow."),
         ("mac", "laptopcomputer", "The Mac reads and searches", "Listening is on the iPhone. The Mac plays a note’s sound bit."),
     ]
