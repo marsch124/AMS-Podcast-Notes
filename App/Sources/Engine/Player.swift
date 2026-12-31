@@ -1,9 +1,19 @@
 import Foundation
 import Observation
+import AVFoundation
 import PodcastCore
+#if os(iOS)
+import UIKit
+import MediaPlayer
+#endif
 
-/// The podcast player. 🚧 STUB (0.1 foundation): the engine lane fills every body; the properties and the
-/// signatures are the contract (Docs/INTERFACES.md). With `-sample` it shows an invented episode at 23:41.
+/// The podcast player, and the press that keeps a note.
+///
+/// It plays the episode's file when it is on the iPhone, otherwise it plays from the internet and fetches the
+/// file meanwhile. The sound session is `.playback` (spoken audio) and plays on with the screen off.
+/// What the buttons outside the app do (Lock Screen, headphones, watch, car): see `setUpRemote`.
+/// The press: see `keep(from:)` and `afterPress`. With `-sample` it shows an invented episode at 23:41 and never
+/// makes a sound. On the Mac nothing plays in 0.1.
 @MainActor @Observable
 final class Player {
     private(set) var current: PlayingEpisode?
@@ -15,51 +25,634 @@ final class Player {
     private(set) var speed: Double = 1
     /// When the sleep timer stops the podcast; nil = off.
     private(set) var sleepEndsAt: Date?
+    /// The sleep timer of the kind "at the end of this episode".
+    private(set) var sleepsAtEndOfEpisode = false
     /// The moments of the notes kept in the current episode (seconds), for marks on the time line.
-    private(set) var notesKeptInCurrent: [TimeInterval] = []
+    var notesKeptInCurrent: [TimeInterval] { current.map { store.data.noteTimes(inEpisode: $0.id) } ?? [] }
     /// The short line after a press: "Kept", or why not ("Nothing is playing"). Goes by itself after a moment.
     private(set) var lastKeepMessage: String?
     /// Why it does not play, in plain words; nil when all is well.
     private(set) var problem: String?
+    /// The podcast has paused and the microphone listens for his spoken comment.
+    private(set) var isListeningForComment = false
+
+    static let nothingPlaying = "Nothing is playing"
 
     private let store: Store
     private let downloads: Downloads
     private let noteMaker: NoteMaker
 
-    init(store: Store, downloads: Downloads, noteMaker: NoteMaker) {
+    @ObservationIgnored private var engine: AVPlayer?
+    /// The episode whose sound is loaded in `engine` (`current` can be shown before anything is loaded).
+    @ObservationIgnored private var loadedID: String?
+    @ObservationIgnored private var ticker: Any?
+    @ObservationIgnored private var itemWatch: NSKeyValueObservation?
+    @ObservationIgnored private var watches: [NSObjectProtocol] = []
+    @ObservationIgnored private var lastSaved = Date.distantPast
+    @ObservationIgnored private var isSeeking = false
+    /// Where to start once the loaded sound is ready (a jump asked for before that would be dropped).
+    @ObservationIgnored private var startAt: Double?
+    @ObservationIgnored private var messageTurn = 0
+    /// Notes whose seconds after the press are still playing: note id → the end of its part.
+    @ObservationIgnored private var tails: [String: Double] = [:]
+    @ObservationIgnored private var lastPress: Date?
+    /// A phone call, Siri or another app has taken the sound.
+    @ObservationIgnored private var isInterrupted = false
+    @ObservationIgnored private var resumeAfterInterruption = false
+    /// The route changes by the app's own doing (the comment): not "the headphones left".
+    @ObservationIgnored private var ownRouteChangeUntil = Date.distantPast
+    #if os(iOS)
+    @ObservationIgnored private let speaker = Speaker()
+    @ObservationIgnored private let recorder = CommentRecorder()
+    @ObservationIgnored private var artwork: (address: String, picture: MPMediaItemArtwork)?
+    #endif
+
+    init(store: Store, downloads: Downloads, noteMaker: NoteMaker, clips: Clips? = nil) {
         self.store = store; self.downloads = downloads; self.noteMaker = noteMaker
         speed = store.data.settings.speed
-        if Store.isSample, !LaunchArg.has("-empty"), let e = store.data.inProgress.first, let show = store.data.show(e.showID) {
-            current = PlayingEpisode(show: show, episode: e, artwork: nil)
-            position = e.position; duration = e.duration
-            notesKeptInCurrent = store.data.noteTimes(inEpisode: e.id)
+        if Store.isSample {
+            if !LaunchArg.has("-empty"), let e = store.data.inProgress.first, let show = store.data.show(e.showID) {
+                current = PlayingEpisode(show: show, episode: e, artwork: nil)
+                position = e.position; duration = e.duration
+            }
+            return
         }
+        guard Engine.plays else { return }
+        // Where he stopped last time is on the Listen page again, ready to carry on.
+        if let e = store.data.inProgress.first, let show = store.data.show(e.showID) {
+            current = PlayingEpisode(show: show, episode: e, artwork: URL(string: show.artwork))
+            position = e.position; duration = e.duration
+        }
+        noteMaker.isTailPlaying = { [weak self] note in self.map { $0.tails[note.id] != nil && $0.current?.id == note.episodeID } ?? false }
+        downloads.isInUse = { [weak self] id in self?.current?.id == id }
+        clips?.beforePlaying = { [weak self] in self?.pause() }
+        #if os(iOS)
+        setUpSession()
+        setUpRemote()
+        #endif
     }
+
+    // MARK: Playing
 
     /// Plays an episode from a feed's list, from where he stopped. (Remembers it in the store.)
     func play(_ episode: FeedEpisode) { if let m = store.remember(episode) { play(m) } }
+
     /// Plays an episode he touched before (the queue, "carry on").
     func play(_ episode: EpisodeMark) {
         guard let show = store.data.show(episode.showID) else { problem = "This show is not in your list any more."; return }
-        current = PlayingEpisode(show: show, episode: episode, artwork: URL(string: show.artwork))
-        position = episode.position; duration = episode.duration
-        notesKeptInCurrent = store.data.noteTimes(inEpisode: episode.id)
-        isPlaying = true
+        if Engine.isQuiet {
+            current = PlayingEpisode(show: show, episode: episode, artwork: URL(string: show.artwork))
+            position = episode.position; duration = episode.duration; isPlaying = true
+            return
+        }
+        guard Engine.plays else { problem = "Listening is on the iPhone."; return }
+        if current?.id == episode.id, loadedID == episode.id { resume(); return }
+        leave()
+        let mark = store.data.episode(episode.id) ?? episode
+        // Finished before, or stopped in its last seconds: from the start.
+        let nearEnd = mark.duration > 0 && mark.position > mark.duration - 5
+        let from = mark.played || nearEnd ? 0 : max(0, mark.position)
+        if mark.played || nearEnd { store.editEpisode(mark.id) { $0.played = false; $0.position = 0 } }
+        current = PlayingEpisode(show: show, episode: mark, artwork: URL(string: show.artwork))
+        position = from; duration = mark.duration
+        if store.data.queue.contains(mark.id) { store.queueTake(mark.id) }
+        load()
     }
+
+    /// Plays an episode from a given place (a note's time): the jump waits until the sound is ready.
+    func play(_ episode: FeedEpisode, at seconds: TimeInterval) { if let m = store.remember(episode) { play(m, at: seconds) } }
+    func play(_ episode: EpisodeMark, at seconds: TimeInterval) {
+        let wanted = max(0, seconds)
+        if Engine.plays, current?.id == episode.id, loadedID == episode.id { seek(to: wanted); resume(); return }
+        // Written down first, so that `play` starts there (and not "from the start" because it was finished).
+        if Engine.plays, store.data.episode(episode.id) != nil { store.editEpisode(episode.id) { $0.position = wanted; $0.played = false } }
+        play(episode)
+        guard current?.id == episode.id else { return }
+        if Engine.isQuiet { position = wanted } else if abs(position - wanted) > 1 { seek(to: wanted) }
+    }
+
     /// Play or pause.
-    func toggle() { if current != nil { isPlaying.toggle() } }
-    func seek(to seconds: TimeInterval) { position = max(0, duration > 0 ? min(seconds, duration) : seconds) }
+    func toggle() {
+        guard current != nil else { return }
+        if Engine.isQuiet { isPlaying.toggle(); return }
+        if isPlaying { pause() } else { resume() }
+    }
+
+    func seek(to seconds: TimeInterval) {
+        let wanted = max(0, duration > 0 ? min(seconds, duration) : seconds)
+        position = wanted
+        guard Engine.plays, let cur = current else { return }
+        guard let engine, loadedID == cur.id else {
+            // Nothing is loaded yet: it will start there.
+            store.editEpisode(cur.id) { $0.position = wanted }
+            return
+        }
+        // The sound is still being opened: the jump is made the moment it is ready.
+        guard engine.currentItem?.status == .readyToPlay else { startAt = wanted; return }
+        jump(engine, to: wanted)
+    }
+    private func jump(_ engine: AVPlayer, to wanted: Double) {
+        isSeeking = true
+        engine.seek(to: CMTime(seconds: wanted, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.2, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.2, preferredTimescale: 600)) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isSeeking = false
+                self.checkTails()
+                self.tellNowPlaying()
+            }
+        }
+    }
     /// Back 15 = `jump(by: -15)`, ahead 30 = `jump(by: 30)`.
-    func jump(by seconds: TimeInterval) { seek(to: position + seconds) }
-    /// 0.8 … 2.5; remembered in Settings.
-    func setSpeed(_ wanted: Double) { speed = AppSettings.speed(wanted); store.editSettings { $0.speed = self.speed } }
-    /// nil or 0 = off.
-    func setSleep(minutes: Int?) { sleepEndsAt = minutes.flatMap { $0 > 0 ? Date().addingTimeInterval(Double($0) * 60) : nil } }
+    func jump(by seconds: TimeInterval) { seek(to: livePosition + seconds) }
+
+    /// 0.8 … 2.5; remembered in Settings. The voices keep their pitch.
+    func setSpeed(_ wanted: Double) {
+        speed = AppSettings.speed(wanted)
+        store.editSettings { $0.speed = self.speed }
+        guard let engine else { return }
+        engine.defaultRate = Float(speed)
+        if engine.rate > 0 { engine.rate = Float(speed) }
+        tellNowPlaying()
+    }
+
+    /// nil or 0 = off (also the "end of the episode" kind).
+    func setSleep(minutes: Int?) {
+        sleepsAtEndOfEpisode = false
+        sleepEndsAt = minutes.flatMap { $0 > 0 ? Date().addingTimeInterval(Double($0) * 60) : nil }
+    }
+    /// Stops when this episode ends; the queue's next one does not start.
+    func setSleepAtEndOfEpisode() { sleepEndsAt = nil; sleepsAtEndOfEpisode = true }
+
     /// The next episode of the queue.
     func playNext() { if let next = store.data.queued.first { store.queueTake(next.id); play(next) } }
+
+    /// He (or a button, a phone call, the sleep timer) pauses.
+    func pause() {
+        guard Engine.plays else { if Engine.isQuiet { isPlaying = false }; return }
+        // During his comment: the comment ends here and the podcast stays quiet.
+        if isListeningForComment { isPlaying = false; endComment(); return }
+        guard isPlaying || (engine?.rate ?? 0) > 0 else { return }
+        engine?.pause()
+        isPlaying = false
+        if !isSeeking, startAt == nil, let t = engine?.currentTime().seconds, t.isFinite, loadedID == current?.id { position = t }
+        savePosition()
+        endTails()
+        tellNowPlaying()
+    }
+
+    private func resume() {
+        guard Engine.plays, let cur = current else { return }
+        // During his comment: the comment ends here and the podcast carries on.
+        if isListeningForComment { isPlaying = true; endComment(); return }
+        if loadedID != cur.id || engine?.currentItem == nil || engine?.currentItem?.status == .failed { load(); return }
+        start()
+    }
+
+    /// The seconds of the episode right now (the screen's `position` is half a second behind at most).
+    private var livePosition: TimeInterval {
+        guard !isSeeking, startAt == nil, let engine, loadedID == current?.id, engine.currentItem?.status == .readyToPlay else { return position }
+        let t = engine.currentTime().seconds
+        return t.isFinite ? t : position
+    }
+
+    private func load() {
+        guard let cur = current else { return }
+        let url: URL
+        if let file = downloads.localFile(for: cur.id) { url = file }
+        else if let remote = URL(string: cur.episode.audio.trimmed), remote.scheme?.hasPrefix("http") == true {
+            url = remote
+            downloads.fetch(id: cur.id, audio: cur.episode.audio, auto: false)     // played from the internet, and fetched
+        } else { problem = "This episode has no sound file."; isPlaying = false; return }
+
+        let engine = self.engine ?? makeEngine()
+        let item = AVPlayerItem(url: url)
+        item.audioTimePitchAlgorithm = .timeDomain        // faster or slower, the voices keep their pitch
+        watch(item)
+        engine.replaceCurrentItem(with: item)
+        loadedID = cur.id
+        startAt = position > 0 ? position : nil
+        loadArtwork()
+        start()
+    }
+
+    private func start() {
+        guard let engine, current != nil else { return }
+        // His comment is still being recorded (he chose another episode meanwhile): the comment ends, and its
+        // end starts the sound — never two changes of the sound session at once.
+        if isListeningForComment { isPlaying = true; endComment(); return }
+        problem = nil
+        isInterrupted = false
+        #if os(iOS)
+        guard Sound.playbackNow() else {
+            isPlaying = false
+            problem = "The sound could not be started. Another app or a phone call may be using it."
+            return
+        }
+        Permissions.askOnce(comment: store.data.settings.askComment)
+        #endif
+        isPlaying = true
+        engine.volume = 1
+        engine.defaultRate = Float(speed)
+        engine.rate = Float(speed)
+        lastSaved = Date()
+        store.editEpisode(current?.id ?? "") { $0.lastPlayedAt = Date() }
+        tellNowPlaying()
+    }
+
+    private func makeEngine() -> AVPlayer {
+        let p = AVPlayer()
+        p.automaticallyWaitsToMinimizeStalling = true
+        p.allowsExternalPlayback = false
+        ticker = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
+            MainActor.assumeIsolated { self?.tick(time.seconds) }
+        }
+        engine = p
+        return p
+    }
+
+    private func tick(_ t: Double) {
+        guard t.isFinite, !isSeeking, startAt == nil, loadedID == current?.id, loadedID != nil else { return }
+        if abs(position - t) > 0.05 { position = t }
+        checkTails()
+        if let end = sleepEndsAt, Date() >= end { sleepEndsAt = nil; pause(); return }
+        // Where he is, written down every half minute while it plays (and at every pause).
+        if isPlaying, Date().timeIntervalSince(lastSaved) >= 30 { savePosition() }
+    }
+
+    private func watch(_ item: AVPlayerItem) {
+        itemWatch?.invalidate()
+        for w in watches { NotificationCenter.default.removeObserver(w) }
+        watches = []
+        itemWatch = item.observe(\.status) { [weak self] item, _ in
+            Task { @MainActor in self?.statusChanged(item) }
+        }
+        let nc = NotificationCenter.default
+        watches.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finished() }
+        })
+        watches.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] n in
+            let error = n.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            MainActor.assumeIsolated { self?.broke(error) }
+        })
+    }
+
+    private func statusChanged(_ item: AVPlayerItem) {
+        guard item === engine?.currentItem, let cur = current, loadedID == cur.id else { return }
+        switch item.status {
+        case .readyToPlay:
+            if let at = startAt, let engine { startAt = nil; jump(engine, to: at) }
+            let d = item.duration.seconds
+            if d.isFinite, d > 0, abs(d - duration) > 1 {
+                duration = d
+                store.editEpisode(cur.id) { $0.duration = d }
+                tellNowPlaying()
+            }
+        case .failed: broke(item.error)
+        default: break
+        }
+    }
+
+    private func broke(_ error: Error?) {
+        engine?.pause()
+        isPlaying = false
+        savePosition()
+        endTails()
+        let underlying = ((error as NSError?)?.userInfo[NSUnderlyingErrorKey] as? Error) ?? error
+        let offline = [error, underlying].compactMap { $0 }.contains { Engine.isNoInternet($0) }
+        let local = loadedID.flatMap { downloads.localFile(for: $0) } != nil
+        problem = offline && !local ? "No internet. The episode plays when it is loaded or the internet is back." : "This episode could not be played."
+        tellNowPlaying()
+    }
+
+    /// The episode played to its end: it is done, and the queue's next one starts.
+    private func finished() {
+        guard let cur = current, loadedID == cur.id else { return }
+        store.editEpisode(cur.id) { $0.played = true; $0.position = 0; $0.lastPlayedAt = Date() }
+        endTails()
+        loadedID = nil
+        let sleeps = sleepsAtEndOfEpisode
+        sleepsAtEndOfEpisode = false
+        if !sleeps, let next = store.data.queued.first {
+            store.queueTake(next.id)
+            play(next)
+        } else {
+            isPlaying = false
+            position = 0
+            tellNowPlaying()
+        }
+    }
+
+    /// Another episode takes over: where he was in this one is written down first.
+    private func leave() {
+        guard loadedID != nil else { return }
+        if isPlaying, !isSeeking, startAt == nil, let t = engine?.currentTime().seconds, t.isFinite { position = t }
+        savePosition()
+        engine?.pause()
+        startAt = nil
+        endTails()
+        loadedID = nil
+    }
+
+    private func savePosition() {
+        guard let cur = current, loadedID == cur.id else { return }
+        let at = position, length = duration
+        lastSaved = Date()
+        store.editEpisode(cur.id) {
+            $0.position = at; $0.lastPlayedAt = Date()
+            if length > 0, abs($0.duration - length) > 1 { $0.duration = length }
+        }
+    }
+
+    // MARK: The seconds after a press
+
+    private func checkTails() {
+        guard !tails.isEmpty else { return }
+        let now = position
+        let done = tails.filter { now >= $0.value || now < $0.value - 600 }
+        guard !done.isEmpty else { return }
+        for id in done.keys { tails[id] = nil }
+        noteMaker.kick()
+    }
+    /// He paused, the episode ended or changed: what is kept so far is all there will be played — cut now.
+    private func endTails() {
+        guard !tails.isEmpty else { return }
+        tails = [:]
+        noteMaker.kick()
+    }
+
+    // MARK: The press
+
     /// Keeps the half minute before now and the seconds after as a note. The result shows through the store
     /// (a new note) and in `lastKeepMessage`.
     func keep(from source: KeepSource) {
-        lastKeepMessage = current == nil ? "Nothing is playing" : "Kept"
+        if Engine.isQuiet { say(current == nil ? Player.nothingPlaying : "Kept"); return }
+        #if os(iOS)
+        let now = Date()
+        // A press while he speaks his comment ends the comment; it is not a second note.
+        if isListeningForComment { endComment(); say("Kept"); return }
+        // Two presses close together are one note.
+        guard Press.isNew(last: lastPress, now: now) else { return }
+        guard let cur = current else {
+            say(Player.nothingPlaying)
+            if source != .button { Task { await self.sayAloneAloud(Player.nothingPlaying) } }
+            return
+        }
+        lastPress = now
+        let settings = store.data.settings
+        let part = Clip.window(pressedAt: livePosition, before: settings.secondsBefore, after: settings.secondsAfter, duration: duration)
+        let show = store.data.show(cur.show.id) ?? cur.show
+        let note = Note(showID: show.id, showTitle: show.title, episodeKey: cur.episode.key, episodeTitle: cur.episode.title, episodeDate: cur.episode.date,
+                        from: part.from, to: part.to, language: WordsLanguage.tidy(show.language))
+        // The note exists from this moment, whatever happens next.
+        guard store.addNote(note) else {
+            say("Not kept: this app needs its update first")
+            return
+        }
+        noteMaker.adopt(note.id)
+        // The sound bit is cut out of the episode's file: make sure it comes.
+        if downloads.localFile(for: cur.id) == nil { downloads.fetch(id: cur.id, audio: cur.episode.audio, auto: false) }
+        let playing = isPlaying && !isInterrupted && loadedID == cur.id
+        if playing { tails[note.id] = part.to }
+        say("Kept")
+        Task { await self.afterPress(note.id, wasPlaying: playing) }
+        #else
+        say(Player.nothingPlaying)
+        #endif
     }
+
+    private func say(_ line: String) {
+        lastKeepMessage = line
+        messageTurn += 1
+        let mine = messageTurn
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if self.messageTurn == mine { self.lastKeepMessage = nil }
+        }
+    }
+
+    #if os(iOS)
+    /// After the note is safe: the voice says "Kept", then the podcast pauses for his spoken comment and carries
+    /// on exactly where it paused. The order matters:
+    ///  1. "Kept" is said over the podcast, which only gets quieter (same sound session, no switch).
+    ///  2. The podcast pauses. Only now the session becomes play-and-record (a Bluetooth headset changes its
+    ///     kind of link here) and the microphone listens.
+    ///  3. The recording stops; the session goes back to `.playback`; only then the podcast carries on.
+    private func afterPress(_ noteID: String, wasPlaying: Bool) async {
+        defer { noteMaker.kick() }
+        // Siri or a phone call holds the sound: the note is kept without a voice and without a comment.
+        guard !isInterrupted else { return }
+        let settings = store.data.settings
+        if settings.sayKept {
+            if wasPlaying { engine?.volume = 0.25 } else { Sound.playbackNow() }
+            await speaker.say("Kept")
+        }
+        guard settings.askComment, !isInterrupted, await microphoneAllowed(noteID) else { engine?.volume = 1; return }
+        // He paused, or changed the episode, while "Kept" was said.
+        guard !isListeningForComment, isPlaying == wasPlaying else { engine?.volume = 1; return }
+
+        isListeningForComment = true
+        recorder.ready()
+        let wasPrivate = Sound.isPrivate
+        let loaded = loadedID
+        ownRouteChangeUntil = .distantFuture
+        engine?.pause()                    // `isPlaying` stays as it was: it says what happens after the comment
+        if !isSeeking, startAt == nil, loaded != nil, loaded == current?.id, let t = engine?.currentTime().seconds, t.isFinite { position = t }
+        tellNowPlaying()
+
+        var heard = false
+        let making = NoteMaker.commentInTheMaking(noteID)
+        if await Sound.record() { heard = await recorder.record(to: making) }
+        if heard {
+            // Whole: under its finished name in one step, where the note maker finds it (also after a restart).
+            let done = NoteMaker.commentFinished(noteID)
+            try? FileManager.default.removeItem(at: done)
+            if (try? FileManager.default.moveItem(at: making, to: done)) == nil { try? FileManager.default.removeItem(at: making) }
+        }
+        // A phone call or Siri took the sound meanwhile: leave the session alone; the next play sets it right.
+        let back = isInterrupted ? false : await Sound.playback()
+        ownRouteChangeUntil = Date().addingTimeInterval(2)
+        engine?.volume = 1
+        isListeningForComment = false
+
+        // Carry on exactly where it paused — unless he pressed pause meanwhile, a call came in, or the
+        // headphones are gone (never suddenly out of the loudspeaker).
+        let headphonesLeft = wasPrivate && !Sound.isPrivate
+        if isPlaying, back, !isInterrupted, !headphonesLeft, let cur = current {
+            if loadedID == cur.id, loaded == loadedID, engine?.currentItem?.status != .failed {
+                engine?.defaultRate = Float(speed)
+                engine?.rate = Float(speed)
+            } else { resume() }        // he chose another episode, or pressed play on one that was not loaded
+        } else {
+            isPlaying = false
+            savePosition()
+            endTails()
+        }
+        tellNowPlaying()
+    }
+
+    private func endComment() { recorder.stop() }
+
+    /// May the microphone be used? Asked only with the app on the screen. Refused: said on one note, once.
+    private func microphoneAllowed(_ noteID: String) async -> Bool {
+        switch Permissions.microphone {
+        case .allowed: return true
+        case .notAsked: return Engine.isInFront ? await Permissions.askMicrophone() : false
+        case .refused:
+            let key = "saidMicrophoneOff"
+            if !UserDefaults.standard.bool(forKey: key) {
+                UserDefaults.standard.set(true, forKey: key)
+                store.fillNote(noteID) { $0.setWords(state: $0.state, comment: NoteWords.microphoneOff) }
+            }
+            return false
+        }
+    }
+
+    /// One line aloud while nothing of ours plays ("Nothing is playing"), over whatever else he listens to.
+    private func sayAloneAloud(_ line: String) async {
+        guard !isPlaying, !isInterrupted, !isListeningForComment, store.data.settings.sayKept else { return }
+        Sound.speakOverNow()
+        await speaker.say(line)
+        if !isPlaying, !isListeningForComment { Sound.doneSpeakingOver() }
+    }
+
+    // MARK: The sound session: phone calls, headphones, the screen going dark
+
+    private func setUpSession() {
+        // Only the kind of sound is said here; the session becomes active at the first play, so that starting
+        // the app does not stop the music of another app.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [])
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
+            let kind = (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init)
+            let options = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            MainActor.assumeIsolated { self?.interrupted(kind, mayResume: options.contains(.shouldResume)) }
+        }
+        nc.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] n in
+            let reason = (n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
+            MainActor.assumeIsolated { self?.routeChanged(reason) }
+        }
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.isPlaying, !self.isSeeking, self.startAt == nil, !self.isListeningForComment, let t = self.engine?.currentTime().seconds, t.isFinite, self.loadedID == self.current?.id { self.position = t }
+                    self.savePosition()
+                }
+            }
+        }
+    }
+
+    private func interrupted(_ kind: AVAudioSession.InterruptionType?, mayResume: Bool) {
+        switch kind {
+        case .began:
+            guard !isInterrupted else { return }
+            isInterrupted = true
+            resumeAfterInterruption = isPlaying
+            if isListeningForComment { endComment() }          // `afterPress` sees `isInterrupted` and stays quiet
+            // iOS has stopped the sound already; the rest follows.
+            if !isSeeking, startAt == nil, !isListeningForComment, let t = engine?.currentTime().seconds, t.isFinite, loadedID == current?.id { position = t }
+            engine?.pause()
+            isPlaying = false
+            savePosition()
+            endTails()
+            tellNowPlaying()
+        case .ended:
+            guard isInterrupted else { return }
+            isInterrupted = false
+            if resumeAfterInterruption, mayResume, !isListeningForComment { resume() }
+            resumeAfterInterruption = false
+        default: break
+        }
+    }
+
+    private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?) {
+        // The headphones left (pulled out, switched off, out of reach): pause, never play on out loud.
+        guard reason == .oldDeviceUnavailable, Date() > ownRouteChangeUntil, !isListeningForComment, isPlaying else { return }
+        pause()
+    }
+
+    // MARK: Lock Screen, headphones, watch, car
+
+    /// What the buttons outside the app do.
+    ///  • play / pause / the headphones' single press: play and pause.
+    ///  • "next track" — AirPods double press, the Garmin's skip button, the car's ⏭: jump ahead 30 s.
+    ///  • "previous track" — AirPods triple press, the Garmin's back button, the car's ⏮: KEEP A NOTE.
+    ///  • skip back 15 / ahead 30: these are what the Lock Screen and Control Centre draw beside play/pause
+    ///    (when an app offers both skips and tracks, iOS draws the skips). The time line can be dragged.
+    ///  • "bookmark" (some car screens and accessories): keep a note.
+    private func setUpRemote() {
+        let c = MPRemoteCommandCenter.shared()
+        func on(_ command: MPRemoteCommand, _ body: @escaping @MainActor (Player, MPRemoteCommandEvent) -> Void) {
+            command.isEnabled = true
+            command.addTarget { [weak self] event in
+                guard let self else { return .commandFailed }
+                Task { @MainActor in body(self, event) }
+                return .success
+            }
+        }
+        on(c.playCommand) { p, _ in if !p.isPlaying || p.isListeningForComment { p.resume() } }
+        on(c.pauseCommand) { p, _ in p.pause() }
+        on(c.togglePlayPauseCommand) { p, _ in p.toggle() }
+        on(c.changePlaybackPositionCommand) { p, e in if let e = e as? MPChangePlaybackPositionCommandEvent { p.seek(to: e.positionTime) } }
+        on(c.nextTrackCommand) { p, _ in p.jump(by: 30) }
+        on(c.previousTrackCommand) { p, _ in p.keep(from: .remote) }
+        c.skipForwardCommand.preferredIntervals = [30]
+        on(c.skipForwardCommand) { p, e in p.jump(by: (e as? MPSkipIntervalCommandEvent)?.interval ?? 30) }
+        c.skipBackwardCommand.preferredIntervals = [15]
+        on(c.skipBackwardCommand) { p, e in p.jump(by: -((e as? MPSkipIntervalCommandEvent)?.interval ?? 15)) }
+        c.bookmarkCommand.localizedTitle = "Keep"
+        on(c.bookmarkCommand) { p, _ in p.keep(from: .remote) }
+        for off in [c.seekForwardCommand, c.seekBackwardCommand, c.changePlaybackRateCommand, c.likeCommand, c.dislikeCommand, c.ratingCommand] { off.isEnabled = false }
+    }
+
+    /// What the Lock Screen shows: the episode, the show, its picture, where he is and how fast.
+    private func tellNowPlaying() {
+        guard let cur = current else { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil; return }
+        let moving = isPlaying && !isListeningForComment && !isInterrupted
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: cur.episode.title,
+            MPMediaItemPropertyArtist: cur.show.title,
+            MPMediaItemPropertyAlbumTitle: cur.show.title,
+            MPMediaItemPropertyMediaType: MPMediaType.podcast.rawValue,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: livePosition,
+            MPNowPlayingInfoPropertyPlaybackRate: moving ? speed : 0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: speed,
+        ]
+        if duration > 0 { info[MPMediaItemPropertyPlaybackDuration] = duration }
+        if let artwork, artwork.address == cur.show.artwork { info[MPMediaItemPropertyArtwork] = artwork.picture }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// The show's picture for the Lock Screen: kept on the iPhone after the first time.
+    private func loadArtwork() {
+        guard let cur = current, artwork?.address != cur.show.artwork else { return }
+        artwork = nil
+        let address = cur.show.artwork
+        guard let url = URL(string: address), url.scheme?.hasPrefix("http") == true else { return }
+        Task {
+            let picture = await Task.detached(priority: .utility) { () -> MPMediaItemArtwork? in
+                let kept = Engine.folder("Artwork").appendingPathComponent(Engine.fileKey(address))
+                var data = try? Data(contentsOf: kept)
+                if data == nil, let fetched = try? await URLSession.shared.data(from: url).0, UIImage(data: fetched) != nil {
+                    try? fetched.write(to: kept, options: .atomic)
+                    data = fetched
+                }
+                guard let data, let image = UIImage(data: data) else { return nil }
+                return Player.picture(image)
+            }.value
+            guard let picture, self.current?.show.artwork == address else { return }
+            self.artwork = (address, picture)
+            self.tellNowPlaying()
+        }
+    }
+    /// Made away from the screen's thread on purpose: iOS asks for the picture from a thread of its own.
+    private nonisolated static func picture(_ image: UIImage) -> MPMediaItemArtwork {
+        MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+    }
+    #else
+    private func tellNowPlaying() {}
+    private func loadArtwork() {}
+    private func endComment() {}
+    #endif
 }

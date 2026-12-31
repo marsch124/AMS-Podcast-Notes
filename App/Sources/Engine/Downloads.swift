@@ -2,26 +2,317 @@ import Foundation
 import Observation
 import PodcastCore
 
-/// The episodes' audio files on this device (never in iCloud, never shared).
-/// 🚧 STUB (0.1 foundation): the engine lane fills every body. With `-sample` two episodes look fetched.
+/// The episodes' audio files on this device (Application Support, never in iCloud, never in a backup).
+/// Fetched by a background session, so a file keeps loading while the app is closed and carries on where it
+/// stopped. What is loading and what is here is written down (`downloads.json`) and survives every start.
 @MainActor @Observable
 final class Downloads {
     /// What the audio files on this device take, in bytes.
     private(set) var bytesUsed: Int64 = 0
 
+    /// One episode's file as this device knows it.
+    private struct Entry: Codable, Sendable {
+        var file: String
+        var audio: String
+        /// Fetched by itself (Wi-Fi only) — not by his tap.
+        var auto: Bool
+        var here = false
+        var failed: String?
+        var addedAt = Date()
+    }
+
+    private var states: [String: DownloadState] = [:]
+    @ObservationIgnored private var entries: [String: Entry] = [:]
+    @ObservationIgnored private var tasks: [String: URLSessionDownloadTask] = [:]
+    @ObservationIgnored private var session: URLSession?
+    @ObservationIgnored private var courier: DownloadCourier?
+    @ObservationIgnored private var listeners: [() -> Void] = []
+    /// Asked before a played file is removed: is it loaded in the player right now?
+    @ObservationIgnored var isInUse: ((String) -> Bool)?
+    /// iOS hands this over when it woke the app for finished downloads; called when all are taken in.
+    @ObservationIgnored static var backgroundDone: (() -> Void)?
+
     private let store: Store
+    private static let sessionName = StoreFiles.bundleID + ".downloads"
+    private var indexURL: URL { StoreFiles.localRoot().appendingPathComponent("downloads.json") }
+    nonisolated static var folder: URL { Engine.folder("Episodes") }
+    nonisolated static var resumeFolder: URL { Engine.folder("Resume") }
+
     init(store: Store) {
         self.store = store
         if Store.isSample, !LaunchArg.has("-empty") { bytesUsed = 412_000_000 }
+        guard Engine.plays else { return }
+        entries = LocalFile.read([String: Entry].self, indexURL) ?? [:]
+        for (id, e) in entries {
+            if e.here { states[id] = FileManager.default.fileExists(atPath: Downloads.folder.appendingPathComponent(e.file).path) ? .here : DownloadState.none }
+            else if let why = e.failed { states[id] = .failed(why) }
+            else { states[id] = .loading(0) }
+        }
+        entries = entries.filter { states[$0.key] != DownloadState.none }
+        states = states.filter { $0.value != .none }
+        start()
+        measure()
     }
+
+    // MARK: What the screens ask
 
     /// `episodeID` is `EpisodeMark.id` / `FeedEpisode.id`.
     func state(of episodeID: String) -> DownloadState {
-        guard Store.isSample, let i = store.data.queue.ids.firstIndex(of: episodeID) else { return .none }
-        return i == 0 ? .here : i == 1 ? .loading(0.4) : .none
+        if Store.isSample {
+            guard let i = store.data.queue.ids.firstIndex(of: episodeID) else { return .none }
+            return i == 0 ? .here : i == 1 ? .loading(0.4) : .none
+        }
+        return states[episodeID] ?? .none
     }
-    func fetch(_ episode: FeedEpisode) {}
-    func remove(_ episodeID: String) {}
+    /// He tapped it: fetched on any network.
+    func fetch(_ episode: FeedEpisode) { fetch(id: episode.id, audio: episode.audio, auto: false) }
+    func remove(_ episodeID: String) {
+        guard Engine.plays else { return }
+        tasks.removeValue(forKey: episodeID)?.cancel()
+        if let e = entries.removeValue(forKey: episodeID) { try? FileManager.default.removeItem(at: Downloads.folder.appendingPathComponent(e.file)) }
+        try? FileManager.default.removeItem(at: Downloads.resumeFile(episodeID))
+        states[episodeID] = nil
+        changed()
+    }
+    /// Every episode file on this device goes (also of shows he removed, and what is still loading) — except
+    /// the one in the player and any that a waiting note still needs for its sound.
+    func removeAll() {
+        guard Engine.plays else { return }
+        let needed = Set(store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.map(\.episodeID))
+        func stays(_ id: String) -> Bool { needed.contains(id) || isInUse?(id) == true }
+        let keptFiles = Set(entries.filter { stays($0.key) }.map(\.value.file))
+        for id in Array(entries.keys) where !stays(id) { remove(id) }
+        // Files nothing knows about any more.
+        for f in (try? FileManager.default.contentsOfDirectory(at: Downloads.folder, includingPropertiesForKeys: nil)) ?? [] where !keptFiles.contains(f.lastPathComponent) {
+            try? FileManager.default.removeItem(at: f)
+        }
+        for f in (try? FileManager.default.contentsOfDirectory(at: Downloads.resumeFolder, includingPropertiesForKeys: nil)) ?? []
+        where !entries.keys.contains(where: { Downloads.resumeFile($0) == f }) { try? FileManager.default.removeItem(at: f) }
+        changed()
+    }
     /// The audio file when it is on this device.
-    func localFile(for episodeID: String) -> URL? { nil }
+    func localFile(for episodeID: String) -> URL? {
+        guard states[episodeID] == .here, let e = entries[episodeID] else { return nil }
+        let url = Downloads.folder.appendingPathComponent(e.file)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    // MARK: What the other engine parts ask
+
+    /// Told whenever a file arrived, failed or went (the note maker waits for episodes).
+    func onChange(_ body: @escaping () -> Void) { listeners.append(body) }
+
+    /// Fetches an episode's file. `auto`: by itself, so on Wi-Fi only; his own tap goes on any network and
+    /// takes over a fetch that is waiting for Wi-Fi.
+    func fetch(id: String, audio: String, auto: Bool) {
+        guard Engine.plays, let session else { return }
+        if states[id] == .here, localFile(for: id) != nil { return }
+        if let running = tasks[id] {
+            guard !auto, entries[id]?.auto == true else { return }
+            running.cancel()        // waiting for Wi-Fi: start again on any network
+            tasks[id] = nil
+        }
+        guard let url = URL(string: audio.trimmed), url.scheme?.hasPrefix("http") == true else {
+            states[id] = .failed("This episode has no sound file to load.")
+            return
+        }
+        var request = URLRequest(url: url)
+        request.allowsCellularAccess = !auto
+        request.allowsExpensiveNetworkAccess = !auto
+        request.allowsConstrainedNetworkAccess = !auto
+        let resume = Downloads.resumeFile(id)
+        let task: URLSessionDownloadTask
+        // What was loaded before is carried on with — but only on the same kind of network it was asked for.
+        if let data = try? Data(contentsOf: resume), entries[id]?.auto == auto { task = session.downloadTask(withResumeData: data) }
+        else { task = session.downloadTask(with: request) }
+        try? FileManager.default.removeItem(at: resume)
+        task.taskDescription = id
+        tasks[id] = task
+        entries[id] = Entry(file: entries[id]?.file ?? Downloads.fileName(id, address: url, kind: nil), audio: audio, auto: auto)
+        states[id] = .loading(0)
+        task.resume()
+        save()
+    }
+
+    /// After a feed was read: the newest episodes he has not played come by themselves (Settings says how many).
+    func fetchBySelf(show: Show, episodes: [FeedEpisode]) {
+        guard Engine.plays, show.downloadsBySelf else { return }
+        let played = Set(store.data.episodes.live.filter { $0.showID == show.id && $0.played }.map(\.id))
+        for e in AutoDownloads.wanted(episodes, played: played, addedAt: show.addedAt, count: store.data.settings.downloadsPerShow) {
+            switch states[e.id] ?? .none {
+            case .none, .failed: fetch(id: e.id, audio: e.audio, auto: true)
+            default: break
+            }
+        }
+    }
+
+    /// Played files go after a day; so do the files of a show he removed. Never one that a note still needs
+    /// or that is in the player.
+    func tidy() {
+        guard Engine.plays else { return }
+        let waiting = Set(store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.map(\.episodeID))
+        for (id, e) in entries where e.here {
+            guard !waiting.contains(id), isInUse?(id) != true else { continue }
+            let showID = String(id.split(separator: "/", maxSplits: 1).first ?? "")
+            let showGone = store.hasReadSharedFile && store.data.shows[showID]?.isRemoved == true
+            let mark = store.data.episode(id)
+            if showGone || (mark.map { AutoDownloads.isDone(played: $0.played, lastPlayedAt: $0.lastPlayedAt, now: Date()) } ?? false) { remove(id) }
+        }
+    }
+
+    // MARK: The background session
+
+    private func start() {
+        let courier = DownloadCourier()
+        courier.progress = { [weak self] id, taskID, part in Task { @MainActor in self?.progress(id, taskID, part) } }
+        courier.arrived = { [weak self] id, taskID, file in Task { @MainActor in self?.arrived(id, taskID, file) } }
+        courier.failed = { [weak self] id, taskID, why, again in Task { @MainActor in self?.failed(id, taskID, why, startAgain: again) } }
+        courier.allDone = { Task { @MainActor in Downloads.backgroundDone?(); Downloads.backgroundDone = nil } }
+        let config = URLSessionConfiguration.background(withIdentifier: Downloads.sessionName)
+        config.sessionSendsLaunchEvents = true
+        config.isDiscretionary = false
+        config.httpMaximumConnectionsPerHost = 3
+        self.courier = courier
+        session = URLSession(configuration: config, delegate: courier, delegateQueue: nil)
+        // What was loading when the app closed is still loading: take the tasks up again.
+        session?.getAllTasks { [weak self] all in
+            let running = all.compactMap { $0 as? URLSessionDownloadTask }.filter { $0.state == .running || $0.state == .suspended }
+            Task { @MainActor in self?.adopt(running) }
+        }
+    }
+
+    private func adopt(_ running: [URLSessionDownloadTask]) {
+        for t in running where !tasks.values.contains(where: { $0 === t }) {
+            guard let id = t.taskDescription, entries[id] != nil, states[id] != .here, tasks[id] == nil else { t.cancel(); continue }
+            tasks[id] = t
+            let total = t.countOfBytesExpectedToReceive
+            states[id] = .loading(total > 0 ? min(1, Double(t.countOfBytesReceived) / Double(total)) : 0)
+            if t.state == .suspended { t.resume() }
+        }
+        // Written down as loading, but no task any more (the app was swiped away): start it again from what is there.
+        for (id, e) in entries where !e.here && e.failed == nil && tasks[id] == nil { fetch(id: id, audio: e.audio, auto: e.auto) }
+        tidy()
+    }
+
+    /// Only the task that is this episode's own now may say something about it (an older one was replaced).
+    private func isCurrent(_ id: String, _ taskID: Int) -> Bool {
+        guard entries[id] != nil, states[id] != .here else { return false }
+        return tasks[id].map { $0.taskIdentifier == taskID } ?? true
+    }
+
+    private func progress(_ id: String, _ taskID: Int, _ part: Double) {
+        guard isCurrent(id, taskID), tasks[id] != nil else { return }
+        states[id] = .loading(part)
+    }
+    private func arrived(_ id: String, _ taskID: Int, _ file: String) {
+        guard isCurrent(id, taskID), var e = entries[id] else {
+            // Nobody wants it any more (removed while loading).
+            if entries[id] == nil { try? FileManager.default.removeItem(at: Downloads.folder.appendingPathComponent(file)) }
+            return
+        }
+        tasks[id] = nil
+        e.file = file; e.here = true; e.failed = nil
+        entries[id] = e
+        states[id] = .here
+        changed()
+    }
+    private func failed(_ id: String, _ taskID: Int, _ why: String, startAgain: Bool) {
+        guard isCurrent(id, taskID), var e = entries[id] else { return }
+        tasks[id] = nil
+        if startAgain { fetch(id: id, audio: e.audio, auto: e.auto); return }
+        e.failed = why
+        entries[id] = e
+        states[id] = .failed(why)
+        changed()
+    }
+
+    private func changed() {
+        save(); measure()
+        for l in listeners { l() }
+    }
+    private func save() { LocalFile.write(entries, to: indexURL) }
+    private func measure() {
+        Task.detached(priority: .utility) { [weak self] in
+            let keys: [URLResourceKey] = [.fileSizeKey]
+            let files = (try? FileManager.default.contentsOfDirectory(at: Downloads.folder, includingPropertiesForKeys: keys)) ?? []
+            let sum = files.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: Set(keys)))?.fileSize ?? 0) }
+            await MainActor.run { if let self, self.bytesUsed != sum { self.bytesUsed = sum } }
+        }
+    }
+
+    // MARK: Names
+
+    nonisolated static func resumeFile(_ id: String) -> URL { resumeFolder.appendingPathComponent(Engine.fileKey(id) + ".resume") }
+    /// The file's name on this device: made from the episode's id, with an ending the player knows.
+    nonisolated static func fileName(_ id: String, address: URL?, kind: String?) -> String {
+        let known = ["mp3", "m4a", "mp4", "m4b", "aac", "wav", "ogg", "opus", "flac", "m4v", "mov"]
+        var ext = address?.pathExtension.lowercased() ?? ""
+        if !known.contains(ext) {
+            let k = (kind ?? "").lowercased()
+            ext = k.contains("mp4") || k.contains("m4a") || k.contains("aac") ? "m4a" : k.contains("wav") ? "wav" : k.contains("ogg") ? "ogg" : "mp3"
+        }
+        return Engine.fileKey(id) + "." + ext
+    }
+}
+
+/// Takes what the background session says (on its own thread) and passes it on.
+private final class DownloadCourier: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    var progress: (@Sendable (String, Int, Double) -> Void)?
+    var arrived: (@Sendable (String, Int, String) -> Void)?
+    /// id, task, plain words, start again at once.
+    var failed: (@Sendable (String, Int, String, Bool) -> Void)?
+    var allDone: (@Sendable () -> Void)?
+    private let lock = NSLock()
+    private var said: [Int: Double] = [:]
+    private var settled = Set<Int>()
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let id = downloadTask.taskDescription, totalBytesExpectedToWrite > 0 else { return }
+        let part = min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+        lock.lock()
+        let last = said[downloadTask.taskIdentifier] ?? -1
+        let tell = part - last >= 0.02
+        if tell { said[downloadTask.taskIdentifier] = part }
+        lock.unlock()
+        if tell { progress?(id, downloadTask.taskIdentifier, part) }
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let id = downloadTask.taskDescription else { return }
+        let taskID = downloadTask.taskIdentifier
+        lock.lock(); settled.insert(taskID); lock.unlock()
+        let http = downloadTask.response as? HTTPURLResponse
+        if let code = http?.statusCode, !(200..<300).contains(code) {
+            failed?(id, taskID, code == 404 || code == 410 ? "This episode is not there any more." : "This episode could not be loaded.", false)
+            return
+        }
+        // The file must be moved before this returns: iOS removes it right after.
+        let name = Downloads.fileName(id, address: downloadTask.originalRequest?.url, kind: http?.mimeType)
+        let dest = Downloads.folder.appendingPathComponent(name)
+        let fm = FileManager.default
+        do {
+            if fm.fileExists(atPath: dest.path) { try fm.removeItem(at: dest) }
+            try fm.moveItem(at: location, to: dest)
+            arrived?(id, taskID, name)
+        } catch {
+            failed?(id, taskID, "This episode could not be kept: the iPhone's storage may be full.", false)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        let taskID = task.taskIdentifier
+        lock.lock(); let done = settled.remove(taskID) != nil; said[taskID] = nil; lock.unlock()
+        guard let id = task.taskDescription, let error = error as NSError?, !done else { return }
+        // What was loaded so far is kept, so that the next try carries on from there.
+        if let data = error.userInfo[NSURLSessionDownloadTaskResumeData] as? Data { try? data.write(to: Downloads.resumeFile(id), options: .atomic) }
+        if error.domain == NSURLErrorDomain, error.code == NSURLErrorCancelled {
+            // Stopped by iOS because the app was swiped away or its background time was taken: start again.
+            // Stopped by the app itself (removed, or taken over by a tap): nothing to say.
+            if error.userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] != nil { failed?(id, taskID, "", true) }
+            return
+        }
+        failed?(id, taskID, Engine.isNoInternet(error) ? "No internet" : "This episode could not be loaded.", false)
+    }
+
+    func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) { allDone?() }
 }

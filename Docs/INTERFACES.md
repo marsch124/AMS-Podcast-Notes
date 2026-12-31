@@ -79,7 +79,17 @@ The engine classes get the store in their `init` (`Player(store:downloads:noteMa
 **Downloads** — `state(of episodeID:) -> DownloadState` (`.none`, `.loading(0…1)`, `.here`, `.failed(plain words)`), `fetch(_ episode: FeedEpisode)`, `remove(_ episodeID:)`, `localFile(for episodeID:) -> URL?`, `bytesUsed: Int64`.
 **NoteMaker** — `pending: Int`, `retry(_ noteID:)`.
 **Clips** — `url(for note:) -> URL?`, `play(_ note:)`, `stop()`, `isPlaying(_ note:) -> Bool`, `playingNoteID`, `problem`.
-**The Keep intent** — `Shared/KeepIntent.swift`: `KeepNoteIntent` (an `AudioPlaybackIntent`, so it runs in the app's process) calls `KeepDoor.keep`, which `AppParts` points at `player.keep(from: .intent)`. The Control (`Extensions/Controls/Controls.swift`) only draws the button. Still to add by ENGINE: the App Shortcut ("Keep that in Podcast Notes") in the app target.
+**Added by ENGINE (31 Dec; nothing renamed)**
+- `Player.play(_:at:)` (FeedEpisode and EpisodeMark: starts at that second, the jump waits until the sound is ready; `play` then `seek(to:)` keeps the jump too), `setSleepAtEndOfEpisode()` + `sleepsAtEndOfEpisode` (cleared by `setSleep(minutes:)`; at the end it stops and the queue's next does not start), `isListeningForComment` (the podcast paused, the microphone listens), `pause()`, `Player.nothingPlaying`. `notesKeptInCurrent` is now read live from the store. `Player.init` takes `clips:` too.
+- `Downloads.removeAll()` (never the file in the player nor one a waiting note needs), `fetch(id:audio:auto:)`, `fetchBySelf(show:episodes:)`, `tidy()`, `onChange(_:)`. `Downloads.init(store:)` unchanged.
+- `Feeds.init(store:downloads:)`; `Feeds.noInternet`, `Feeds.unreadable` (the two plain lines).
+- `NoteMaker.line(for: note) -> String?` — use it INSTEAD of `note.statusLine` on a note: it also says what this iPhone is doing right now ("Words come when the episode has loaded", "Getting the German words ready"). `NoteMaker.init(store:downloads:)`, `adopt(_:)`, `kick()`.
+- `Clips.commentURL(for:)`, `hasComment(_:)`, `playComment(_:)`, `isPlayingComment`, `Clips.coming`. `play(_:)` plays the sound bit and then his comment when no words could be made of it (`note.comment == NoteWords.commentAsSound`).
+- Core: `EngineRules.swift` — `Loudness`, `CommentListener`, `Press`, `NoteWork`, `WordsLanguage`, `AutoDownloads`, `Refresh`, `Summary.checked`, `NoteWords` (the engine's fixed lines and `commentName`). 10 tests in `EngineRulesTests.swift` (26 in all).
+- Engine quiet rule: `Engine.isQuiet` (`-sample` or `-uiTesting`) = no sound, microphone, speech or network; `Engine.plays` = iPhone/iPad and not quiet.
+- Shell: `AppParts.init` makes `downloads` before `feeds` and passes the new parameters; `PodcastNotesApp` has `@UIApplicationDelegateAdaptor(EngineAppDelegate.self)` (iOS) for episodes that finish loading while the app is closed. App Shortcut: `Engine/Shortcuts.swift`.
+
+**The Keep intent** — `Shared/KeepIntent.swift`: `KeepNoteIntent` (an `AudioPlaybackIntent`, so it runs in the app's process) calls `KeepDoor.keep`, which `AppParts` points at `player.keep(from: .intent)`. The Control (`Extensions/Controls/Controls.swift`) only draws the button. The App Shortcut ("Keep that in Podcast Notes", "Keep the last half minute in Podcast Notes") is in `Engine/Shortcuts.swift`.
 
 ## Shell and look (for SCREENS)
 - `Desk`: `part: Part` (`.listen, .notes, .shows, .queue, .settings`), `openNoteID: String?` (set by a link `amspodcastnotes://note/<id>` or `-note`; the Notes page shows that note and sets it back to nil), `showsSettings` (the iPhone's gear, on Shows).

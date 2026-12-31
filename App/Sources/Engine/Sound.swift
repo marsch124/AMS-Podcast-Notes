@@ -1,0 +1,175 @@
+#if os(iOS)
+import Foundation
+import AVFoundation
+import Speech
+import PodcastCore
+
+/// The iPhone's one sound session. Listening to a podcast is `.playback` (spoken audio); only while his comment
+/// is recorded it is play-and-record, and right after it goes back — a Bluetooth headset drops to its telephone
+/// quality for those seconds and no longer.
+enum Sound {
+    private static let queue = DispatchQueue(label: StoreFiles.bundleID + ".sound-session", qos: .userInitiated)
+    private static var session: AVAudioSession { AVAudioSession.sharedInstance() }
+
+    /// For listening. Quick, so it runs where it is called. False when iOS does not let the app have the sound now.
+    @discardableResult
+    static func playbackNow() -> Bool {
+        do {
+            if session.category != .playback || session.mode != .spokenAudio || !session.categoryOptions.isEmpty {
+                try session.setCategory(.playback, mode: .spokenAudio, options: [])
+            }
+            try session.setActive(true)
+            return true
+        } catch { return false }
+    }
+    /// Back to listening after the comment. Changing a Bluetooth headset's kind of link can take a second, so
+    /// it is done off the screen's thread.
+    static func playback() async -> Bool {
+        await withCheckedContinuation { c in
+            queue.async {
+                do {
+                    try session.setCategory(.playback, mode: .spokenAudio, options: [])
+                    try session.setActive(true)
+                    c.resume(returning: true)
+                } catch { c.resume(returning: false) }
+            }
+        }
+    }
+    /// For his comment: the microphone of the headset he wears (else the iPhone's own).
+    static func record() async -> Bool {
+        await withCheckedContinuation { c in
+            queue.async {
+                do {
+                    try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+                    try session.setActive(true)
+                    c.resume(returning: true)
+                } catch { c.resume(returning: false) }
+            }
+        }
+    }
+    /// To say one line while nothing of ours plays: over whatever another app is playing, which only gets quieter.
+    static func speakOverNow() {
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        try? session.setActive(true)
+    }
+    static func doneSpeakingOver() {
+        queue.async {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(.playback, mode: .spokenAudio, options: [])
+        }
+    }
+    /// Headphones, a headset, the car: sound that only he hears. (Not the iPhone's own loudspeaker.)
+    static var isPrivate: Bool {
+        session.currentRoute.outputs.contains { ![.builtInSpeaker, .builtInReceiver].contains($0.portType) }
+    }
+}
+
+/// Says a short line aloud ("Kept") through the app's own sound session.
+@MainActor
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+    private let voice = AVSpeechSynthesizer()
+    private var waiting: CheckedContinuation<Void, Never>?
+    private var turn = 0
+
+    override init() {
+        super.init()
+        voice.delegate = self
+        voice.usesApplicationAudioSession = true
+    }
+
+    /// Comes back when the line is said (or after five seconds, whatever happened).
+    func say(_ text: String) async {
+        finish()
+        if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }
+        let line = AVSpeechUtterance(string: text)
+        let english = Locale.preferredLanguages.first { $0.hasPrefix("en") } ?? "en-US"
+        line.voice = AVSpeechSynthesisVoice(language: english) ?? AVSpeechSynthesisVoice(language: "en-US")
+        turn += 1
+        let mine = turn
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if let self, self.turn == mine { self.finish() }
+        }
+        await withCheckedContinuation { c in
+            waiting = c
+            voice.speak(line)
+        }
+    }
+    private func finish() {
+        turn += 1
+        waiting?.resume()
+        waiting = nil
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { Task { @MainActor in self.finish() } }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { Task { @MainActor in self.finish() } }
+}
+
+/// Records his spoken comment until he stops speaking (`CommentListener` decides).
+@MainActor
+final class CommentRecorder {
+    private var recorder: AVAudioRecorder?
+    private var stopAsked = false
+    private(set) var isRecording = false
+
+    /// A press, the pause button, a phone call: the comment ends here.
+    func stop() { stopAsked = true }
+    /// Before a new comment: an old "stop" does not count any more.
+    func ready() { stopAsked = false }
+
+    /// True when a voice was heard and the recording lies at `url`. Otherwise nothing is left there.
+    func record(to url: URL) async -> Bool {
+        guard !stopAsked else { return false }
+        try? FileManager.default.removeItem(at: url)
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                                       AVEncoderBitRateKey: 32_000, AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue]
+        guard let r = try? AVAudioRecorder(url: url, settings: settings) else { return false }
+        r.isMeteringEnabled = true
+        guard r.record() else { return false }
+        recorder = r; isRecording = true
+        var listener = CommentListener()
+        var last = 0.0
+        while !stopAsked {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard r.isRecording else { break }       // iOS took the microphone away
+            r.updateMeters()
+            let now = r.currentTime
+            let verdict = listener.hear(level: Double(r.averagePower(forChannel: 0)), for: max(0.05, now - last))
+            last = now
+            if verdict != .carryOn { break }
+        }
+        r.stop()
+        recorder = nil; isRecording = false
+        if listener.heard { return true }
+        try? FileManager.default.removeItem(at: url)
+        return false
+    }
+}
+
+/// The two things iOS asks him to allow. Asked while the app is on the screen, never from a locked pocket.
+@MainActor
+enum Permissions {
+    private static var asked = false
+    enum Microphone { case allowed, refused, notAsked }
+
+    static var microphone: Microphone {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted: .allowed
+        case .denied: .refused
+        default: .notAsked
+        }
+    }
+    /// At the first play with the app in front: the microphone (when he wants spoken comments) and speech.
+    static func askOnce(comment: Bool) {
+        guard !asked, Engine.isInFront else { return }
+        asked = true
+        Task {
+            if comment, microphone == .notAsked { _ = await AVAudioApplication.requestRecordPermission() }
+            if SFSpeechRecognizer.authorizationStatus() == .notDetermined { _ = await speech() }
+        }
+    }
+    static func askMicrophone() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+    nonisolated static func speech() async -> Bool {
+        await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) } }
+    }
+}
+#endif
