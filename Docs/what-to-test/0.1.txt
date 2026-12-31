@@ -1,1 +1,8 @@
-AMS Podcast Notes 0.1 — the first version. (Text follows with the release.)
+AMS Podcast Notes 0.1, the first version.
+
+1. Open Shows. Your shows come in by themselves; this can take a minute. Tap one, then an episode.
+2. Put the AirPods in and press Keep on the Listen page. You hear "Kept". Say a short comment. The podcast carries on.
+3. Lock the iPhone and triple press the AirPods. Does it keep a note? Can you still say a comment?
+4. On the Garmin's music page, press back. Does it keep a note?
+5. Open Notes. The words come a little later. Try a Swedish show too.
+6. Settings, How to press, shows the Lock Screen button, the Action button and Siri.

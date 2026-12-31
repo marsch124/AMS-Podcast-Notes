@@ -1,0 +1,6 @@
+AMS Podcast Notes 0.1 on the Mac: it reads your notes.
+
+1. Keep a note on the iPhone first.
+2. Open the app on the Mac. The note comes through iCloud.
+3. Press "Play this bit again", search for a word, and write your own words.
+Listening is on the iPhone.

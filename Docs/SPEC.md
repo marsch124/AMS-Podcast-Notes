@@ -1,6 +1,6 @@
 # AMS Podcast Notes — specification
 
-🚧 0.1 is being built. This file holds every detail; so far the parts the foundation fixed. The lanes add theirs.
+Version 0.1. Every word on every page: `SCREENS-FACTS.md`; every mark and colour: `SIGNS-FACTS.md`; the code's inner contract: `INTERFACES.md`.
 
 ## Data
 - One shared file, `library.json` (format 1), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
@@ -23,3 +23,26 @@
 - Copy, share and PARAGON get: summary, the words in quotation marks, "Said right after: …", "My words: …", then show — episode (date), at the time. PARAGON also gets the link `amspodcastnotes://note/<id>`.
 - `Bring in.json` in the iCloud folder (a list of `{ "title", "feed" }`): each show is added once, then the file is renamed `Brought in.json`.
 - Feeds: RSS 2.0 with iTunes tags. An episode without sound is left out. https is asked first; http only for an address given as http.
+
+## The press
+- What keeps a note: the Keep button (Listen, small player), the "previous track" command (AirPods triple press, Garmin back, car back), the bookmark command, and one intent used by the Lock Screen / Control Centre control, Siri and the Action button.
+- What does not: "next track" (AirPods double press, Garmin skip) jumps 30 seconds ahead. The skip buttons are 15 back and 30 ahead.
+- Order: the note is saved first; the podcast gets quieter and a voice says "Kept"; the podcast pauses and listens for a spoken comment (ends after about 2 seconds of silence, after about 3 seconds when nothing is said, at most 30 seconds); it carries on where it paused.
+- Two presses within 5 seconds are one note. A press during the comment ends the comment.
+- Settings: seconds before (15, 30, 45, 60), seconds after (0, 15, 30), the voice, the comment.
+
+## From sound to words
+- When the seconds after the press have played, the part is cut from the loaded episode into a small sound file (mono) in `Clips/` in the app's iCloud folder. An episode that is not loaded yet is fetched first.
+- Words are made on the iPhone: Apple's transcriber (English, German and others), else Apple's dictation model (Swedish and others), else the older recogniser on the device. The language pack comes from Apple the first time. No sound is ever sent away.
+- The language is the one the feed names; without one, the languages of the iPhone, then English, Swedish, German.
+- The one line: Apple's model on the device when there is one, else the first sentence.
+- Unfinished work is taken up again at the next start. Only the iPhone that took the press works on a note; "Try again" takes it over.
+
+## Player, downloads, feeds
+- Speed 0.8 to 2.5 with the pitch kept; sleep timer 15, 30, 45, 60 minutes or the end of the episode; the queue plays on by itself.
+- It pauses when the headphones leave and for a call.
+- Downloads by themselves only on Wi-Fi: the newest episode of a new show, then up to the number in Settings of newer ones. A tap on Download also uses the mobile network. Played files go after a day.
+- Feeds are read at the start, on pull-down and at most every few hours. Search uses Apple's podcast directory.
+
+## Not in 0.1
+- No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
