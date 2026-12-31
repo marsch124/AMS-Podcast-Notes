@@ -201,6 +201,16 @@ struct StorageBanner: View {
     }
 }
 
+/// The same notice in a list: a part of its own, so it never sticks to the card below; without a notice there is no gap.
+struct StorageRow: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        if store.localProblem != nil || store.saveProblem != nil || store.storageNotice != nil {
+            Section { StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden) }
+        }
+    }
+}
+
 /// Opens the place where iCloud Drive is switched on.
 struct CloudSettingsButton: View {
     @Environment(\.openURL) private var openURL

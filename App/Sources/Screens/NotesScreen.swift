@@ -127,7 +127,7 @@ struct NotesScreen: View {
     @ViewBuilder private var rows: some View {
         let all = store.data.liveNotes
         let shown = groups
-        StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        StorageRow()
         if all.isEmpty {
             empty
         } else if shown.isEmpty {
@@ -159,7 +159,7 @@ struct NotesScreen: View {
             Text(TimeText.text(note.from)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
                 .frame(minWidth: timeWidth, alignment: .trailing)
             VStack(alignment: .leading, spacing: 1) {
-                if let line = note.firstLine { Text(line).lineLimit(2) }
+                if let line = note.firstLine { Text(line).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(2) }
                 if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
             }
             Spacer(minLength: 0)

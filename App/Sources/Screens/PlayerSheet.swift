@@ -270,7 +270,7 @@ struct SearchScreen: View {
             let notes = asked ? NoteGroups.byEpisode(NoteSearch.filter(store.data.liveNotes, query)).flatMap(\.notes) : []
             let shows = ShowSearch.filter(store.data.liveShows, query)
             List {
-                StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                StorageRow()
                 if !notes.isEmpty {
                     Section {
                         ForEach(notes) { note in

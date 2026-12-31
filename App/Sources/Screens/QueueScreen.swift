@@ -12,7 +12,7 @@ struct QueueScreen: View {
         NavigationStack {
             let queued = store.data.queued
             List {
-                StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                StorageRow()
                 if queued.isEmpty {
                     empty
                 } else {

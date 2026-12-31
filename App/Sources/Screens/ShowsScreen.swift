@@ -13,7 +13,7 @@ struct ShowsScreen: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                StorageRow()
                 if let problem = feeds.lastProblem { ProblemLine(text: problem, id: "shows-problem") }
                 let shows = store.data.liveShows
                 if shows.isEmpty {
