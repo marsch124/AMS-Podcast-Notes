@@ -78,6 +78,19 @@ final class WordsTests: XCTestCase {
         let first = n
         XCTAssertTrue(n.setHeard(said("the end of one. Now the second one starts here. And this is the third. Tail that never"), language: "en", now: t0.addingTimeInterval(2)))
         XCTAssertEqual(n.words, first.words); XCTAssertEqual(n.from, first.from); XCTAssertEqual(n.to, first.to)
+        // Pauses between the sentences: made again and again, it never grows.
+        let calm = said("It was so.| Then she left the house.| He stayed there alone.| Nobody came back.| The end came soon.| All went home.", gap: 0.6)
+        var g = Note(showID: "s", showTitle: "T", episodeKey: "e", episodeTitle: "E", from: 103, to: 105, now: t0); g.clipFrom = 100; g.clipTo = 114
+        g.setHeard(calm, language: "en"); let once = g
+        for _ in 0..<5 { g.setHeard(calm, language: "en") }
+        XCTAssertEqual(g.words, once.words); XCTAssertEqual(g.to, once.to); XCTAssertEqual(g.from, once.from)
+        // An engine without times: all words stay, and the note is the whole file.
+        var u = Note(showID: "s", showTitle: "T", episodeKey: "e", episodeTitle: "E", from: 115, to: 160, now: t0); u.clipFrom = 100; u.clipTo = 175
+        u.setHeard("One two three. Four five six. Seven eight nine.".split(separator: " ").map { TimedWord(String($0), 0, 0) }, language: "sv")
+        XCTAssertEqual(u.words, "One two three. Four five six. Seven eight nine."); XCTAssertEqual(u.from, 100); XCTAssertEqual(u.to, 175); XCTAssertNil(u.timedWords)
+        // An iPhone still on 0.2 took the words and dropped what belongs to them: it comes back.
+        var stripped = first; stripped.clipFrom = nil; stripped.clipTo = nil; stripped.wordTimes = ""; stripped.from = 103; stripped.to = 105; stripped.setOwnWords("typed", now: t0.addingTimeInterval(50))
+        for m in [mergeRecord(stripped, first), mergeRecord(first, stripped)] { XCTAssertEqual(m.ownWords, "typed"); XCTAssertEqual(m.clipFrom, 100); XCTAssertNotNil(m.timedWords); XCTAssertEqual(m.from, first.from) }
         // Nothing heard: nothing changes.
         XCTAssertFalse(n.setHeard([], language: "en")); XCTAssertEqual(n.words, first.words)
         // A note from before 0.3 keeps all its words: its file holds no more than the note.
@@ -122,6 +135,9 @@ final class WordsTests: XCTestCase {
         let l = NameFix.learned(from: "Then holden wrote there book with to veh lind.", to: "Then Halden wrote their book with Tove Lind.")
         XCTAssertEqual(l.map(\.heard), ["holden", "to veh"]); XCTAssertEqual(l.map(\.right), ["Halden", "Tove"])
         XCTAssertTrue(NameFix.learned(from: "all the same", to: "all the same").isEmpty)
+        XCTAssertTrue(NameFix.learned(from: "So it was. they went where he stood.", to: "So it was. She went. There he stood.").isEmpty)
+        var s = Note(showID: "s", showTitle: "T", episodeKey: "e", episodeTitle: "E", from: 0, to: 9, state: .ready, words: "Then holden wrote it.", summary: "What holden wrote.")
+        s.setFixedWords("Then Halden wrote it."); XCTAssertEqual(s.firstLine, "What Halden wrote."); s.setFixedWords(""); XCTAssertEqual(s.firstLine, "What holden wrote.")
         // In the library: the same hearing taught again changes the one that is there; removing holds on both devices.
         var lib = Library(); lib.teach(NameFix(id: "a", heard: "holden", right: "Halden", now: t0)); lib.teach(NameFix(id: "b", heard: "Holden", right: "Haldén", now: t0))
         XCTAssertEqual(lib.liveNames.map(\.right), ["Haldén"]); XCTAssertFalse(lib.holdsNothing)
@@ -144,6 +160,7 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(FeedTranscript.words(Data("1\r\n00:00:01,000 --> 00:00:02,000\r\nHello there\r\n".utf8), kind: "application/x-subrip"), ["Hello", "there"])
         XCTAssertEqual(FeedTranscript.words(Data(#"{"version":"1.0.0","segments":[{"speaker":"T","startTime":1,"body":"Hello"},{"body":"there."}]}"#.utf8), kind: "application/json"), ["Hello", "there."])
         XCTAssertEqual(FeedTranscript.words(Data("<html><style>p{}</style><cite>Tove:</cite><time>0:01</time><p>Hello there</p></html>".utf8), kind: "text/html"), ["Hello", "there"])
+        XCTAssertEqual(FeedTranscript.words(Data("1\n00:01 --> 00:02\nTove: The question is: who\n1984\n\n2\n00:02 --> 00:03\nTove: Remember: pay\n".utf8), kind: "text/vtt").joined(separator: " "), "The question is: who 1984 Remember: pay")
         XCTAssertTrue(FeedTranscript.words(Data("{".utf8), kind: "application/json").isEmpty)
 
         let script = (0..<400).map { "filler\($0)" } + "Tove Halden built the kiln in one winter, and nobody in the village believed it would ever hold its heat.".split(separator: " ").map(String.init) + (0..<400).map { "later\($0)" }

@@ -72,7 +72,8 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Tried it'")).firstMatch.waitForExistence(timeout: 10))
         #endif
         #if !os(macOS)
-        // The Mac has no Shows: listening is on the iPhone.
+        // The Mac has no Shows: listening is on the iPhone. (Scrolling down has folded the tab bar; back up it opens.)
+        for _ in 0..<3 where !tab(app, "shows").exists { app.swipeDown() }
         tab(app, "shows").tap()
         XCTAssertTrue(el(app, "shows-add").waitForExistence(timeout: 10))
         let show = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'show-show_'")).firstMatch
@@ -113,6 +114,7 @@ final class PodcastNotesUITests: XCTestCase {
         settings.buttons["Double press"].firstMatch.tap()
         XCTAssertTrue(settings.staticTexts["AirPods: double press"].firstMatch.waitForExistence(timeout: 10) || settings.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'AirPods: double press'")).firstMatch.exists)
         settings.navigationBars.buttons.firstMatch.tap()
+        for _ in 0..<4 where !el(settings, "settings-names").exists || !el(settings, "settings-names").isHittable { settings.swipeUp() }
         el(settings, "settings-names").tap()
         el(settings, "names-add").tap()
         XCTAssertTrue(el(settings, "name-right").waitForExistence(timeout: 10))

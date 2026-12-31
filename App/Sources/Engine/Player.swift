@@ -477,7 +477,7 @@ final class Player {
         #if os(iOS)
         let now = Date()
         let outside = source != .button
-        if let practice { practice(source == .remote ? .previous : .intent); return }
+        if let practice { practice(source == .remote ? .previous : .intent); say("It arrived. While you practise nothing is kept"); return }
         switch Press.kind(last: lastPress, now: now) {
         case .echo: return
         // Again within five seconds: the same note goes half a minute further back. (Unless he speaks his comment already: then it ends that.)
@@ -542,7 +542,7 @@ final class Player {
         buzz()
         let line = went ? ListenText.kept(last: lastKeptSeconds) : "Kept. It goes no further back."
         say(line)
-        // The voice says it after "Kept"; while the microphone listens for his comment it stays silent.
+        // The voice says it after "Kept"; while the microphone listens it only buzzes, and the voice says it afterwards.
         if isAfterPress { furtherLine = line } else { Task { await self.speakLine(line) } }
         return true
     }
@@ -604,7 +604,6 @@ final class Player {
         guard !isListeningForComment, isPlaying == wasPlaying else { letGo(); return }
 
         isListeningForComment = true
-        furtherLine = nil
         recorder.ready()
         let wasPrivate = Sound.isPrivate
         let loaded = loadedID
@@ -649,6 +648,9 @@ final class Player {
             endTails()
         }
         tellNowPlaying()
+
+        // He pressed again while the microphone listened: said now.
+        if let more = furtherLine { furtherLine = nil; await speakLine(more) }
 
         // The microphone did not start. The podcast is playing again already; now he is told, and the note says
         // it once, so that he knows why there is no comment.

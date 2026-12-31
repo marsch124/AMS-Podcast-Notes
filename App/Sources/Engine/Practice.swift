@@ -26,17 +26,19 @@ final class Practice {
     private(set) var arrived: [PracticePress: Int] = [:]
     private(set) var last: PracticePress?
     @ObservationIgnored private var tick: AVAudioPlayer?
+    @ObservationIgnored private var ends: Task<Void, Never>?
 
     func start(_ player: Player) {
         guard !isOn else { return }
         arrived = [:]; last = nil; isOn = true
         guard !Engine.isQuiet else { if LaunchArg.has("-arrived") { take(.previous) }; return }
         player.pause()
-        player.practice = { [weak self] in self?.take($0) }
+        player.practice = { [weak self, weak player] in self?.take($0); if let player { self?.endSoon(player) } }
         Sound.playbackNow()
         tick = try? AVAudioPlayer(data: Practice.sound)
         tick?.numberOfLoops = -1
         tick?.play()
+        endSoon(player)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = [
             MPMediaItemPropertyTitle: "Practise the press", MPMediaItemPropertyArtist: "Podcast Notes",
             MPNowPlayingInfoPropertyPlaybackRate: 1.0, MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0, MPNowPlayingInfoPropertyIsLiveStream: true,
@@ -44,9 +46,18 @@ final class Practice {
     }
     func stop(_ player: Player) {
         guard isOn else { return }
-        isOn = false
+        isOn = false; ends?.cancel()
         tick?.stop(); tick = nil
         if !Engine.isQuiet { player.practiceEnded() }
+    }
+    /// Two minutes without a press (the page forgotten, the iPhone in the pocket): it ends by itself, so that real presses keep notes again.
+    private func endSoon(_ player: Player) {
+        ends?.cancel()
+        ends = Task { [weak self, weak player] in
+            try? await Task.sleep(for: .seconds(120))
+            guard !Task.isCancelled, let self, let player else { return }
+            self.stop(player)
+        }
     }
     private func take(_ press: PracticePress) {
         arrived[press, default: 0] += 1; last = press

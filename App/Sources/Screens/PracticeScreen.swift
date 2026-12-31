@@ -25,8 +25,9 @@ struct PracticeScreen: View {
                 VStack(spacing: 6) {
                     Image(systemName: practice.last == nil ? "hand.tap.fill" : "hand.thumbsup.fill").font(.system(size: 40, weight: .semibold)).foregroundStyle(Theme.ink(Theme.keep, scheme))
                         .symbolEffect(.bounce, value: practice.arrived.values.reduce(0, +)).accessibilityHidden(true)
-                    Text(practice.last.map { "\(name($0)) arrived" } ?? "Press now").font(.title2.bold()).accessibilityIdentifier("practice-state")
-                    Text(practice.last.flatMap { l in rows.first { $0.press == l }?.detail } ?? "Headphones, watch or Lock Screen").font(.subheadline).foregroundStyle(.secondary)
+                    Text(!practice.isOn ? "Practice has ended" : practice.last.map { "\(name($0)) arrived" } ?? "Press now").font(.title2.bold()).accessibilityIdentifier("practice-state")
+                    Text(!practice.isOn ? "Presses keep notes again" : practice.last.flatMap { l in rows.first { $0.press == l }?.detail } ?? "Headphones, watch or Lock Screen").font(.subheadline).foregroundStyle(.secondary)
+                    if !practice.isOn { Button("Practise again") { practice.start(player) }.buttonStyle(SoftButton(colour: Theme.keep)).accessibilityIdentifier("practice-again") }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
             }
@@ -38,7 +39,7 @@ struct PracticeScreen: View {
                     }
                     .accessibilityElement(children: .combine).accessibilityIdentifier("practice-\(r.id)")
                 }
-            } footer: { Text("A soft tick plays, so that the presses come to this app. Nothing is kept here, and the podcast waits.") }
+            } footer: { Text("A soft tick plays, so that the presses come to this app. Nothing is kept here, and the podcast waits. It ends after two minutes without a press.") }
         }
         .formStyle(.grouped).tightPage().navigationTitle("Practise").inlineTitle().screenID("practice-screen")
         .onAppear { practice.start(player) }

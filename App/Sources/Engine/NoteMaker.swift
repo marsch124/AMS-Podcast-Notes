@@ -198,6 +198,16 @@ final class NoteMaker {
             guard let note = store.data.notes[id], !note.isRemoved else { return false }
             guard let clip = clipURL(id) else { return true }
             let clipOnDisk = await Files.isHere(clip)
+            if !clipOnDisk, note.state == .makingWords || note.state == .waitingForSound {
+                // The sound bit exists but its content is still in iCloud: never cut a second one, wait for this one.
+                if await Files.exists(clip) {
+                    lines[id] = "The sound is coming from iCloud"
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: clip)
+                    return true
+                }
+                // Words were being made again and the sound is gone everywhere: the note stays as it was.
+                if !note.words.trimmed.isEmpty { giveUp(id, note.state, why: "The sound of this note is not there any more. The words stay."); return false }
+            }
             let episode = downloads?.localFile(for: note.episodeID)
             switch NoteWork.next(state: note.state, clipOnDisk: clipOnDisk, tailPlaying: isTailPlaying?(note) ?? false, episodeHere: episode != nil) {
             case .nothing:
@@ -208,12 +218,6 @@ final class NoteMaker {
                 lines[id] = nil
                 return false            // the player says when they have played
             case .waitForEpisode:
-                // On another device the sound bit may simply still be coming from iCloud.
-                if await Files.exists(clip) {
-                    lines[id] = "The sound is coming from iCloud"
-                    try? FileManager.default.startDownloadingUbiquitousItem(at: clip)
-                    return true
-                }
                 return waitForEpisode(note)
             case .cut:
                 guard let episode else { return true }
@@ -328,19 +332,22 @@ final class NoteMaker {
         lines[id] = nil
         switch outcome {
         case .later(let language):
+            // Being made again: the finished note is not held up; he can ask again when Apple's words are here.
+            if !note.words.trimmed.isEmpty { giveUp(id, note.state, why: "The \(WordsLanguage.name(language)) words from Apple are not here yet. Try again later."); return false }
             lines[id] = WordsLanguage.gettingReady(language)
             return true
         case .words(let heard, let language):
             if heard.isEmpty { giveUp(id, .soundOnly(NoteWords.nothingHeard)); return false }
+            // The words are safe first; what comes after may take a moment.
+            let words = NameFix.apply(names, to: heard)
+            store.fillNote(id) { $0.setHeard(words, language: language) }
             // The show's own transcript, where it says the same: its names are spelled right.
-            var words = NameFix.apply(names, to: heard), fromShow = false
-            if let link = transcript?(note.episodeID), let theirs = await ShowTranscript.words(link, heard: words) { words = theirs; fromShow = true }
-            // The words are safe first; the summary may take a moment.
-            store.fillNote(id) { $0.setHeard(words, language: language, fromShow: fromShow) }
+            if let link = transcript?(note.episodeID), let theirs = await ShowTranscript.words(link, heard: words) {
+                store.fillNote(id) { $0.setHeard(theirs, language: language, fromShow: true) }
+            }
             guard let made = store.data.note(id) else { return false }
             let summary = await Words.summary(of: made.words, language: language)
-            // He may have corrected a word meanwhile: his names are put right in the line, too.
-            store.fillNote(id) { $0.setWords(state: .ready, summary: NameFix.apply(NameFix.learned(from: $0.words, to: $0.shownWords), to: summary)) }
+            store.fillNote(id) { $0.setWords(state: .ready, summary: summary) }
         case .cannot(let language): giveUp(id, .soundOnly(WordsLanguage.cannot(language, device: Device.word)))
         case .speechOff: giveUp(id, .soundOnly(NoteWords.speechOff))
         case .failed: giveUp(id, .failed(NoteWords.wordsFailed))
@@ -353,10 +360,11 @@ final class NoteMaker {
     }
 
     /// No words. A note that has words already (they were being made again) simply keeps them.
-    private func giveUp(_ id: String, _ state: Note.State) {
+    private func giveUp(_ id: String, _ state: Note.State, why: String = "No new words. The old ones stay.") {
+        lines[id] = nil
         let had = !(store.data.note(id)?.words.trimmed.isEmpty ?? true)
         store.fillNote(id) { $0.setWords(state: had ? .ready : state) }
-        if had { store.say("No new words. The old ones stay.") }
+        if had { store.say(why) }
     }
 
     /// His spoken comments that are recorded but have no words yet. True when one has to wait.

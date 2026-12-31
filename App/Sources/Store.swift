@@ -741,15 +741,10 @@ final class Store {
         data.notes.put(n)
         scheduleSave()
     }
-    /// A title of his own, or his correction of the words: written right away. A name he corrected is put right in the one line, too.
+    /// A title of his own, or his correction of the words: written right away.
     @discardableResult func setTitle(_ id: String, _ text: String) -> Bool { changeNote(id) { $0.setTitle(text) } }
     @discardableResult func setFixedWords(_ id: String, _ text: String) -> Bool {
-        changeNote(id) { n in
-            let learned = NameFix.learned(from: n.shownWords, to: text)
-            n.setFixedWords(text)
-            let line = NameFix.apply(learned, to: n.summary)
-            if line != n.summary { n.setWords(state: n.state, summary: line) }
-        }
+        changeNote(id) { $0.setFixedWords(text) }
     }
     private func changeNote(_ id: String, _ body: (inout Note) -> Void) -> Bool {
         guard var n = data.note(id) else { return false }

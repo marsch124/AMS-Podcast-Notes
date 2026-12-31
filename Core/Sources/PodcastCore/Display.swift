@@ -45,7 +45,7 @@ public extension Note {
     /// The line a list shows for the note itself: the summary, else the first sentence of the words, of his own
     /// words, of his spoken comment. nil when there is none of these yet (the list then shows only the state).
     var firstLine: String? {
-        for t in [title, summary, Summary.firstSentence(shownWords), Summary.firstSentence(ownWords), Summary.firstSentence(comment)] where !t.trimmed.isEmpty { return t.trimmed }
+        for t in [title, shownSummary, Summary.firstSentence(shownWords), Summary.firstSentence(ownWords), Summary.firstSentence(comment)] where !t.trimmed.isEmpty { return t.trimmed }
         return nil
     }
     /// "22:41 to 23:26".

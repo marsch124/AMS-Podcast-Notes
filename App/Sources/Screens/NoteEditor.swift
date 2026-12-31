@@ -27,8 +27,8 @@ struct NoteEditor: View {
     @State private var fromLastTime: Bool
     /// The note was removed on another device while he was writing.
     @State private var noteIsGone = false
-    /// Names in his correction he does not want written that way from now on.
-    @State private var notTaught = Set<String>()
+    /// Names in his correction he wants written that way from now on.
+    @State private var taught = Set<String>()
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @FocusState private var typing: Bool
@@ -107,7 +107,7 @@ struct NoteEditor: View {
         if !list.isEmpty || (heard != nil && text != heard) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(list, id: \.heard) { l in
-                    Toggle(isOn: Binding(get: { !notTaught.contains(l.heard) }, set: { if $0 { notTaught.remove(l.heard) } else { notTaught.insert(l.heard) } })) {
+                    Toggle(isOn: Binding(get: { taught.contains(l.heard) }, set: { if $0 { taught.insert(l.heard) } else { taught.remove(l.heard) } })) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text("Always write “\(l.right)”")
                             Text("when it hears “\(l.heard)”").font(.subheadline).foregroundStyle(.secondary)
@@ -133,7 +133,7 @@ struct NoteEditor: View {
         case .title: guard text.trimmed == before.trimmed || store.setTitle(now.id, text) else { return }
         case .words:
             if text.trimmed != before.trimmed {
-                let lessons = learned.filter { !notTaught.contains($0.heard) }
+                let lessons = learned.filter { taught.contains($0.heard) }
                 guard store.setFixedWords(now.id, text) else { return }
                 for l in lessons { store.teach(l) }
             }

@@ -87,8 +87,9 @@ public enum Sentences {
         // Where he pressed there may be silence: then the first word after it.
         let wordAtFrom = words.lastIndex { $0.start <= from + 0.3 && $0.end > from - 0.3 } ?? words.firstIndex { $0.start >= from } ?? last
         let lo = starts.last { words[$0].start <= from + 0.3 } ?? wordAtFrom
-        let wordAtTo = words.firstIndex { $0.end >= to - 0.3 } ?? last
-        let hi = (endings + (atEnd ? [last] : [])).first { words[$0].end >= to - 0.3 } ?? wordAtTo
+        // A little generous, so that a note fitted once fits the same way again.
+        let wordAtTo = words.firstIndex { $0.end >= to - 0.45 } ?? last
+        let hi = (endings + (atEnd ? [last] : [])).first { words[$0].end >= to - 0.45 } ?? wordAtTo
         return lo <= hi ? lo...hi : lo...lo
     }
 
@@ -179,14 +180,16 @@ public struct FeedTranscript: Codable, Equatable, Sendable {
             text = raw.replacingOccurrences(of: "(?is)<(script|style|cite|time|head)\\b.*?</\\1>", with: " ", options: .regularExpression)
         } else {
             var keep: [Substring] = [], skipping = false
-            for line in raw.replacingOccurrences(of: "\r", with: "\n").split(separator: "\n", omittingEmptySubsequences: false) {
+            let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
+            for (i, line) in lines.enumerated() {
                 let t = line.trimmingCharacters(in: .whitespaces)
                 if t.isEmpty { skipping = false; continue }
                 if t.hasPrefix("NOTE") || t == "STYLE" || t.hasPrefix("WEBVTT") { skipping = true; continue }
-                if skipping || t.contains("-->") || t.allSatisfy(\.isNumber) { continue }
+                // A number is only the number of a caption when its times follow.
+                if skipping || t.contains("-->") || (t.allSatisfy(\.isNumber) && i + 1 < lines.count && lines[i + 1].contains("-->")) { continue }
                 keep.append(line)
             }
-            text = keep.map { $0.replacingOccurrences(of: "^\\s*[\\p{Lu}][\\p{L}.' -]{1,30}:\\s", with: "", options: .regularExpression) }.joined(separator: " ")
+            text = withoutSpeakers(keep.map(String.init)).joined(separator: " ")
         }
         text = Feed.plainText(text, limit: .max)
         var out: [String] = []
@@ -196,6 +199,20 @@ public struct FeedTranscript: Codable, Equatable, Sendable {
             out.append(String(w))
         }
         return out
+    }
+
+    /// "TOVE LIND: …": the name goes. Only one to three words that all begin with a capital letter, and that are all capitals
+    /// or stand before several lines: "The question is: …" and a single "Remember: …" were spoken.
+    private static func withoutSpeakers(_ lines: [String]) -> [String] {
+        func speaker(_ l: String) -> String? {
+            l.range(of: "^\\s*\\p{Lu}[\\p{L}.'-]*( \\p{Lu}[\\p{L}.'-]*){0,2}:\\s", options: .regularExpression).map { String(l[$0]) }
+        }
+        let names = lines.map(speaker)
+        let often = Dictionary(names.compactMap { $0?.trimmed }.map { ($0, 1) }, uniquingKeysWith: +)
+        return zip(lines, names).map { l, n in
+            guard let n, n.trimmed.count > 2, n == n.uppercased() || (often[n.trimmed] ?? 0) >= 2 else { return l }
+            return String(l.dropFirst(n.count))
+        }
     }
 
     /// The piece of the show's transcript that says what the iPhone heard, with the iPhone's times. nil unless most of

@@ -115,9 +115,13 @@ final class Clips: NSObject, AVAudioPlayerDelegate {
             if part.from > 0, part.from < p.duration { p.currentTime = part.from }
             guard p.play() else { self.stop(); self.problem = "This sound could not be played."; return }
             // The file holds a little more than the note: stop where the note ends.
-            guard let to = part.to, to < p.duration else { return }
+            // Silent for half a second without having ended: a call or Siri has taken the sound, so this is over.
+            let to = part.to ?? .greatestFiniteMagnitude
+            var silent = 0
             while self.player === p {
                 if p.currentTime >= to { p.stop(); self.ended(p); return }
+                silent = p.isPlaying ? 0 : silent + 1
+                if silent > 10 { self.stop(); return }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }

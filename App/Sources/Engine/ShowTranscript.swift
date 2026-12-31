@@ -12,7 +12,7 @@ enum ShowTranscript {
     }
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 15; c.timeoutIntervalForResource = 30
+        c.timeoutIntervalForRequest = 8; c.timeoutIntervalForResource = 15
         return URLSession(configuration: c)
     }()
 

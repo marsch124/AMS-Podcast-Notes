@@ -33,7 +33,7 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Order: the note is saved first; the podcast gets quieter and a voice says "Kept"; the podcast pauses and listens for a spoken comment (ends after about 2 seconds of silence, after about 3 seconds when nothing is said, at most 30 seconds); it carries on where it paused.
 - A second press within 5 seconds: the same note begins 30 seconds earlier, each further press within 5 seconds of the last another 30, up to about four minutes or the start of the episode. The voice says how much ("Kept the last minute"), not while the microphone listens. The sound is cut only when these seconds are over. Two signals less than 0.8 s apart are one press. A press while he is speaking his comment ends the comment.
 - A short buzz with every kept note (Settings): the soft one with the app in front, the iPhone's older buzz otherwise.
-- Practise: plays a soft tick (iOS sends headphone and watch buttons only to the app that plays), shows which press arrived and how often; keeps nothing; the podcast is paused.
+- Practise: plays a soft tick (iOS sends headphone and watch buttons only to the app that plays), shows which press arrived and how often; keeps nothing; the podcast is paused. It ends after two minutes without a press, and real presses keep notes again.
 - Settings: seconds before (15, 30, 45, 60), seconds after (0, 15, 30), the voice, the buzz, the comment, which press keeps.
 
 ## From sound to words
@@ -41,8 +41,8 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 - When the seconds after the press have played, the part is cut from the loaded episode into a small sound file (mono) in `Clips/` in the app's iCloud folder. An episode that is not loaded yet is fetched first.
 - Words are made on the iPhone: Apple's transcriber (English, German and others), else Apple's dictation model (Swedish and others), else the older recogniser on the device. The language pack comes from Apple the first time. No sound is ever sent away.
 - The show's own transcript (feed tag `podcast:transcript`: vtt, srt, json, html or plain text; the first of these) is fetched from the show's address and searched for what the iPhone heard. At least 60 % of the words must be the same, else the iPhone's words stay. The times come from the iPhone's hearing, because adverts shift a transcript's own times. Not fetched (no internet): the iPhone's words; "Make the words again" tries again.
-- Names he taught: given to Apple's engine to listen for, and put in place of what it hears (whole words, big or small letters alike). A correction that turns up to three words into something with a capital letter is offered as a name to learn.
-- Make the words again: from the kept sound, on the iPhone or iPad. The old words stay until the new ones are there, and stay for good when none come. Corrected words are replaced only after a question.
+- Names he taught: given to Apple's engine to listen for, and put in place of what it hears (whole words, big or small letters alike). A correction that turns up to three words into something with a capital letter (not only because a sentence begins) is offered as a name to learn.
+- Make the words again: from the kept sound, on the iPhone or iPad. The old words stay until the new ones are there, and stay for good when none come, when the language is not on the device yet, or when the sound is gone. A sound file that is still in iCloud is waited for, never cut a second time. Corrected words are replaced only after a question.
 - Names in the words: people by Apple's name finder on the device (Swedish: two or three words with capital letters in a row), books by quotation marks or by "the book …"; also the taught names.
 - The language is the one the feed names; without one, the languages of the iPhone, then English, Swedish, German.
 - The one line: Apple's model on the device when there is one, else the first sentence.
@@ -62,7 +62,7 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Notes: by episode, with the show's cover. iPad: the list and the open note side by side. Mac: the same, with the search field above the list; Settings is a window of its own (Command and comma).
 - One note: the episode, the one line, then Play, Copy, PARAGON and Episode (not on the Mac); the words, his comment, his own words. Share is at the top right; behind the three dots: Change the title, Make the words again (iPhone, iPad), Remove.
 - The words: a tap on a word plays from there, the word being said is lit (blue), names are bold and violet. Under them: what a tap does, "From the show's own transcript", "Corrected by you". Notes from before 0.3 have no word times until their words are made again.
-- Correct a word: one page with the whole text; "Put back the words as they were heard"; the names it can learn, each with a switch.
+- Correct a word: one page with the whole text; "Put back the words as they were heard"; the names it can learn, each with a switch (off until he turns it on).
 - My own words, the title and a correction: typed text is also kept on this device until Save or Cancel, and offered again ("From last time, not saved yet") when the app ended in between. If the stored words changed meanwhile, both texts stay, the other device's first. If the note was removed meanwhile, the page stays open with "Copy my words".
 - A link to a note waits while he writes; the note opens when the page closes.
 - Search: every word typed must be in a note (as under Rules), or in a show's name or author.

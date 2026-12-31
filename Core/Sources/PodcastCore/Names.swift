@@ -55,7 +55,8 @@ public struct NameFix: Record, Sendable {
         }.joined(separator: "\n")
     }
 
-    /// What a correction can teach: a word or two that became a name (it has a capital letter). At most three.
+    /// What a correction can teach: a word or two that became a name: a capital letter that is not only there because
+    /// a sentence begins. At most three.
     public static func learned(from old: String, to new: String) -> [NameFix] {
         let a = parts(old), b = parts(new), pairs = Align.pairs(a.map(Align.key), b.map(Align.key)) + [(a.count, b.count)]
         var out: [NameFix] = [], i = 0, j = 0
@@ -63,11 +64,11 @@ public struct NameFix: Record, Sendable {
             list.joined(separator: " ").trimmingCharacters(in: CharacterSet.letters.union(.decimalDigits).inverted)
         }
         for p in pairs {
-            let x = a[i..<p.a], y = b[j..<p.b]
+            let x = a[i..<p.a], y = b[j..<p.b], begins = j == 0 || Sentences.ends(b[j - 1])
             i = p.a + 1; j = p.b + 1
             guard (1...3).contains(x.count), (1...3).contains(y.count) else { continue }
             let heard = bare(x), right = bare(y)
-            guard heard.count >= 3, right.count >= 2, right.contains(where: \.isUppercase), Align.key(heard) != Align.key(right) else { continue }
+            guard heard.count >= 3, right.count >= 2, y.dropFirst(begins ? 1 : 0).contains(where: { $0.first { $0.isLetter }?.isUppercase == true && $0.filter(\.isLetter).count >= 3 }), Align.key(heard) != Align.key(right) else { continue }
             if !out.contains(where: { Align.key($0.heard) == Align.key(heard) }) { out.append(NameFix(heard: heard, right: right)) }
             if out.count == 3 { break }
         }

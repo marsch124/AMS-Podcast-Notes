@@ -297,6 +297,14 @@ public struct Note: Record, Sendable {
         // Only a file that holds more than the note can be fitted to the sentences.
         let fits = clipFrom != nil && clipTo != nil
         guard !heard.isEmpty, let r = fits ? Sentences.range(heard, from: from - begin, to: to - begin, atStart: begin < 0.5) : 0...(heard.count - 1) else { return false }
+        // An engine that gave no times: the words cannot be fitted, so the note is all of the file, and no word can be tapped.
+        guard heard.count < 4 || heard[heard.count - 1].start - heard[0].start > Double(heard.count) * 0.05 else {
+            if fits { from = begin; to = end }
+            setWords(state: .makingWords, words: heard.map(\.text).joined(separator: " "), language: language, now: now)
+            wordTimes = ""; self.fromShow = fromShow
+            if !fixedWords.isEmpty { fixedWords = ""; fixedAt = changedAt }
+            return true
+        }
         let kept = Array(heard[r])
         if fits {
             let before = r.lowerBound > 0 ? heard[r.lowerBound - 1].end : 0, after = r.upperBound + 1 < heard.count ? heard[r.upperBound + 1].start : end - begin
@@ -331,6 +339,8 @@ public struct Note: Record, Sendable {
     }
     /// The words to show, search and send: corrected ones first.
     public var shownWords: String { fixedWords.trimmed.isEmpty ? words : fixedWords }
+    /// The one line, with the names put right that he corrected in the words.
+    public var shownSummary: String { fixedWords.trimmed.isEmpty ? summary : NameFix.apply(NameFix.learned(from: words, to: fixedWords), to: summary) }
     /// The shown words with their times in the sound file; nil when the note has no times (made before 0.3).
     public var timedWords: [TimedWord]? {
         guard let heard = TimedWord.unpack(wordTimes, for: words, end: to - (clipFrom ?? from)) else { return nil }
@@ -348,6 +358,11 @@ public struct Note: Record, Sendable {
             out.comment = older.comment; out.wordsChangedAt = older.wordsChangedAt
             out.from = older.from; out.to = older.to; out.wordTimes = older.wordTimes; out.fromShow = older.fromShow
             if out.clipFile.isEmpty || !older.clipFile.isEmpty { out.clipFile = older.clipFile; out.clipFrom = older.clipFrom; out.clipTo = older.clipTo }
+        }
+        // An iPhone still on 0.2 took over the words but not what belongs to them since 0.3: it comes back from the other copy.
+        if older.wordsChangedAt == wordsChangedAt, clipFrom == nil, older.clipFrom != nil, older.words == words {
+            out.from = older.from; out.to = older.to; out.clipFrom = older.clipFrom; out.clipTo = older.clipTo
+            out.wordTimes = older.wordTimes; out.fromShow = older.fromShow
         }
         if older.titleAt > titleAt { out.title = older.title; out.titleAt = older.titleAt }
         if older.fixedAt > fixedAt { out.fixedWords = older.fixedWords; out.fixedAt = older.fixedAt }

@@ -41,6 +41,8 @@ enum Sound {
             queue.async {
                 do {
                     try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+                    // Else no buzz is felt while the microphone listens (the second press).
+                    try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
                     try session.setActive(true)
                     c.resume(returning: true)
                 } catch { c.resume(returning: false) }

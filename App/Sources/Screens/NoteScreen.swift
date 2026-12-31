@@ -113,7 +113,7 @@ struct NoteScreen: View {
         switch note.state {
         case .ready: false
         case .failed, .soundOnly: true
-        case .waitingForSound, .makingWords: Date().timeIntervalSince(note.pressedAt) > 3600
+        case .waitingForSound, .makingWords: Date().timeIntervalSince(max(note.pressedAt, note.wordsChangedAt)) > 3600
         }
         #else
         false
