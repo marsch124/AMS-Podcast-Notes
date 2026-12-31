@@ -119,7 +119,7 @@ final class Player {
             position = episode.position; duration = episode.duration; isPlaying = true
             return
         }
-        guard Engine.plays else { problem = "Listening is on the iPhone."; return }
+        guard Engine.plays else { problem = "Listening is on the iPhone and iPad."; return }
         if current?.id == episode.id, loadedID == episode.id { resume(); return }
         leave()
         let mark = store.data.episode(episode.id) ?? episode

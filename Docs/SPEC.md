@@ -52,6 +52,8 @@ Version 0.2. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Its colour comes from the cover: the strongest colour, darkened until white words can be read on it (at most 0.24 light), never teal (moved to blue); a cover without colour gives a calm grey-blue. It carries no meaning.
 - Notes: by episode, with the show's cover. iPad: the list and the open note side by side. Mac: the same, with the search field above the list; Settings is a window of its own (Command and comma).
 - One note: the episode, the one line, then Play, Copy, PARAGON and Episode (not on the Mac); the words, his comment, his own words. Share is at the top right, Remove behind the three dots.
+- My own words: typed text is also kept on this device until Save or Cancel, and offered again ("From last time, not saved yet") when the app ended in between. If the stored words changed meanwhile, both texts stay, the other device's first. If the note was removed meanwhile, the page stays open with "Copy my words".
+- A link to a note waits while he writes; the note opens when the page closes.
 - Search: every word typed must be in a note (as under Rules), or in a show's name or author.
 - How it works: pictures of the real pages by day and night with invented data, made by `Tools/guide-pictures.py`; a tap opens one bigger.
 

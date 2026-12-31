@@ -36,7 +36,7 @@ public enum Guide {
             l("Pull the page down to close it; the podcast plays on."),
         ]),
         Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 14, y: 97), Mark(n: 2, x: 16, y: 163)], lines: [
-            n(1, "Notes stand under their episode, the newest first."),
+            n(1, "Notes stand under their episode; the episode with the newest note is on top."),
             n(2, "A tap opens the note."),
             l("The words come a little after the press."),
         ]),
@@ -61,7 +61,7 @@ public enum Guide {
         ]),
         Part(id: "mac", title: "On the Mac", symbol: "laptopcomputer", paint: Paint.settings, picture: "mac", marks: [], lines: [
             l("The Mac shows, searches and plays your notes; they come through iCloud."),
-            l("Listening is on the iPhone."),
+            l("Listening is on the iPhone and iPad."),
         ]),
     ]
     public static let signs: [Sign] = [

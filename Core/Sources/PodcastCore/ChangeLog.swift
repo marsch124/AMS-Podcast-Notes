@@ -13,6 +13,7 @@ public enum ChangeLog {
             "The small player stands on glass at the foot of every page, with Pause and Keep.",
             "Search has its own place in the tab bar. It finds words in your notes, and your shows by name.",
             "How it works has pictures of the real pages, with numbers. A tap makes a picture bigger.",
+            "My own words: when the app ends while you write, your words are there again at the next opening.",
         ], changed: [
             "The tabs are Notes, Shows, Queue and Search. Before: Listen, Notes, Shows and Queue.",
             "The player opens with a tap on the small player. Before it was the first tab.",
@@ -24,6 +25,9 @@ public enum ChangeLog {
         ], fixed: [
             "A note in the list shows its show’s picture.",
             "On the Mac, a long line about a waiting note is no longer cut.",
+            "On the iPad and the Mac, the open note stays open when a new one arrives.",
+            "When your own words change on another device while you write, both texts stay. Before, yours replaced the other.",
+            "A note removed on another device while you write: the page stays open and your words can be copied.",
         ]),
         ChangeEntry(version: "0.1", date: "31 Dec 2026", new: [
             "The first version. AMS Podcast Notes plays your podcasts and keeps notes while you listen.",

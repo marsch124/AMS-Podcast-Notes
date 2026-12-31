@@ -35,16 +35,17 @@ struct NotesScreen: View {
         }
         .screenID("notes-screen")
         // The first note stays open when a newer one arrives above it.
-        .onChange(of: "\(isWide)|\(shownID ?? "")", initial: true) { _, _ in
-            if isWide, chosen == nil, let id = shownID { chosen = id; choseItself = id }
+        .onChange(of: isWide ? shownID ?? "" : "narrow", initial: true) { _, _ in
+            // Also when the open one was removed on another device: the one shown now is the open one.
+            if isWide, chosen.flatMap({ store.data.note($0) }) == nil, let id = shownID { chosen = id; choseItself = id }
         }
         // A window made narrow or wide keeps the open note.
         .onChange(of: isWide) { _, wide in
             if wide { if let id = path.last { chosen = id; choseItself = nil }; path = [] }
-            else if let id = chosen, id != choseItself { path = [id] }
+            else if let id = chosen, id != choseItself, store.data.note(id) != nil { path = [id] }
         }
         // A link or `-note` names a note; it opens as soon as the data has it.
-        .onChange(of: "\(desk.openNoteID ?? "")|\(store.data.notes.items.count)", initial: true) { _, _ in openWanted() }
+        .onChange(of: "\(desk.openNoteID ?? "")|\(store.data.notes.items.count)|\(desk.writing == nil)", initial: true) { _, _ in openWanted() }
     }
 
     private var narrow: some View {
@@ -64,7 +65,7 @@ struct NotesScreen: View {
                 .searchable(text: $query, placement: .sidebar, prompt: "Search your notes")
                 .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 440)
                 .safeAreaInset(edge: .bottom) {
-                    Label("Listening is on the iPhone", systemImage: "iphone").font(.subheadline).foregroundStyle(.secondary)
+                    Label("Listening is on the iPhone and iPad", systemImage: "iphone").font(.subheadline).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6).background(.bar)
                         .accessibilityIdentifier("mac-listening-line")
                 }
@@ -99,7 +100,8 @@ struct NotesScreen: View {
     }
 
     private func openWanted() {
-        guard let wanted = desk.openNoteID else { return }
+        // While he writes, the wanted note waits: it would open behind the page.
+        guard let wanted = desk.openNoteID, desk.writing == nil else { return }
         let id = wanted == "first" ? NoteGroups.byEpisode(store.data.liveNotes).first?.notes.first?.id : wanted
         guard let id, store.data.note(id) != nil else {
             // Not there (yet). Once the shared file is read it will not come any more: say so, never silently.

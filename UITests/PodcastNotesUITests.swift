@@ -62,6 +62,16 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(app, "note-copy").exists)
         XCTAssertTrue(el(app, "note-more").exists)
         #if !os(macOS)
+        // His own words: the page opens on top, Save brings them onto the note.
+        app.swipeUp()
+        el(app, "note-own-edit").tap()
+        XCTAssertTrue(el(app, "words-editor").waitForExistence(timeout: 10))
+        app.typeText(" Tried it")
+        el(app, "words-save").tap()
+        XCTAssertTrue(el(app, "words-editor").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Tried it'")).firstMatch.waitForExistence(timeout: 10))
+        #endif
+        #if !os(macOS)
         // The Mac has no Shows: listening is on the iPhone.
         tab(app, "shows").tap()
         XCTAssertTrue(el(app, "shows-add").waitForExistence(timeout: 10))

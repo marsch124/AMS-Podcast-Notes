@@ -57,7 +57,7 @@ struct SettingsScreen: View {
                 case .limits: LimitsScreen()
                 }
             }
-            .toolbar { if isSheet { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.listen).accessibilityIdentifier("settings-done") } } }
+            .toolbar { if isSheet { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.note).accessibilityIdentifier("settings-done") } } }
             .confirmationDialog("Remove all downloads?", isPresented: $asksRemoveDownloads, titleVisibility: .visible) {
                 Button("Remove all downloads") { removeDownloads() }.accessibilityIdentifier("settings-remove-downloads-yes")
                 Button("Cancel", role: .cancel) {}
@@ -170,7 +170,7 @@ struct LimitsScreen: View {
         ("device", "iphone", "The words are made on this iPhone", "Nothing is sent anywhere, and it costs nothing."),
         ("swedish", "waveform", "Swedish words may be less exact", "They come from Apple’s dictation. When no words can be made, the note keeps its sound and its time."),
         ("later", "clock", "The words appear a little after the press", "The sound is kept at once; the words follow."),
-        ("mac", "laptopcomputer", "The Mac reads and searches", "Listening is on the iPhone. The Mac plays a note’s sound bit."),
+        ("mac", "laptopcomputer", "The Mac reads and searches", "Listening is on the iPhone and iPad. The Mac plays a note’s sound bit."),
     ]
     var body: some View {
         Form {

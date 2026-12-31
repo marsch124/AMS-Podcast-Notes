@@ -164,18 +164,40 @@ struct NoteScreen: View {
     }
 }
 
+/// What he has typed and not saved, kept on this device only, in case the app ends in the middle.
+struct WordsDraft: Codable, Equatable {
+    var start: String, text: String
+    private static func key(_ id: String) -> String { "words-draft-" + id }
+    static func read(_ id: String) -> WordsDraft? {
+        guard !Store.isSample else { return nil }
+        return UserDefaults.standard.data(forKey: key(id)).flatMap { try? JSONDecoder().decode(WordsDraft.self, from: $0) }
+    }
+    static func write(_ draft: WordsDraft?, _ id: String) {
+        guard !Store.isSample else { return }
+        if let draft, let data = try? JSONEncoder().encode(draft) { UserDefaults.standard.set(data, forKey: key(id)) }
+        else { UserDefaults.standard.removeObject(forKey: key(id)) }
+    }
+}
+
 /// His own words for a note. Enter is a new line; Cancel (Escape on the Mac) leaves them as they were.
 struct OwnWordsEditor: View {
     var noteID: String
     @State private var text: String
-    private let before: String
+    /// The words when he began, also when he began before the app ended.
+    @State private var before: String
+    @State private var fromLastTime: Bool
+    /// The note was removed on another device while he was writing.
+    @State private var noteIsGone = false
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @FocusState private var typing: Bool
 
     init(noteID: String, text: String) {
-        self.noteID = noteID; before = text
-        _text = State(initialValue: text)
+        self.noteID = noteID
+        let draft = WordsDraft.read(noteID)
+        _before = State(initialValue: draft?.start ?? text)
+        _text = State(initialValue: draft?.text ?? text)
+        _fromLastTime = State(initialValue: draft != nil)
     }
 
     var body: some View {
@@ -188,10 +210,12 @@ struct OwnWordsEditor: View {
                 .padding(8)
                 .background(Theme.page)
                 .accessibilityIdentifier("words-editor")
+                .safeAreaInset(edge: .top, spacing: 0) { line }
+                .onChange(of: text) { _, new in WordsDraft.write(new == before ? nil : WordsDraft(start: before, text: new), noteID) }
                 .navigationTitle("My own words").inlineTitle()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("words-cancel")
+                        Button("Cancel") { WordsDraft.write(nil, noteID); dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("words-cancel")
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") { save() }.mainButton(Theme.note).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("words-save")
@@ -210,7 +234,24 @@ struct OwnWordsEditor: View {
     private func save() {
         // A newer version of the app has saved the data: the alert is up and the page stays open.
         guard !store.refusesChanges() else { return }
-        store.setOwnWords(noteID, text.trimmed)
+        // Removed on another device meanwhile: the page stays, with his words to copy.
+        guard let now = store.data.note(noteID) else { noteIsGone = true; return }
+        store.setOwnWords(noteID, OwnWords.merged(start: before.trimmed, mine: text.trimmed, stored: now.ownWords))
+        WordsDraft.write(nil, noteID)
         dismiss()
+    }
+
+    @ViewBuilder private var line: some View {
+        if noteIsGone {
+            HStack(spacing: 8) {
+                Label("This note was removed on another device.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm)
+                Button("Copy my words") { Clipboard.copy(text) }.buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("words-copy")
+            }
+            .font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 4)
+            .accessibilityElement(children: .contain).accessibilityIdentifier("words-gone")
+        } else if fromLastTime {
+            Text("From last time, not saved yet.").font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 4).accessibilityIdentifier("words-draft")
+        }
     }
 }

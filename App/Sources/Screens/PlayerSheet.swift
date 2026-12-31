@@ -17,6 +17,11 @@ private struct Said: ViewModifier {
     }
 }
 
+private extension String {
+    /// The press was kept: gold and the bookmark. Anything else a press says is a warning.
+    var isKept: Bool { hasPrefix("Kept") }
+}
+
 /// The player: a page on top, opened from the small player. The show's cover and its colour, the time line,
 /// Apple's transport symbols, ONE main button (Keep), and speed, sleep and queue at the foot.
 struct PlayerSheet: View {
@@ -46,9 +51,14 @@ struct PlayerSheet: View {
     private func takeColour() async {
         guard let now = player.current else { return }
         if Store.isSample { tone = Cover.colour(now.show.title); return }
+        // No picture within a moment (no internet): the calm colour, never the one of the show before.
+        let calm = Task {
+            try? await Task.sleep(for: .seconds(0.6))
+            if !Task.isCancelled, player.current?.id == now.id { withAnimation(.easeInOut(duration: 0.4)) { tone = Color(CoverTone.plain) } }
+        }
+        defer { calm.cancel() }
         var found: CoverTone.RGB?
         if let url = now.artwork { found = await Pictures.shared.tone(url) }
-        // Without a picture the calm one, never the colour of the show before.
         if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.4)) { tone = Color(found ?? CoverTone.plain) } }
     }
 
@@ -105,7 +115,11 @@ struct PlayerSheet: View {
             if player.isListeningForComment {
                 Label("Kept. Say your comment, or wait", systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-comment")
             } else if let said {
-                Label(said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
+                if said.isKept {
+                    Label(said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
+                } else {
+                    Label { Text(said) } icon: { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm) }.accessibilityIdentifier("listen-not-kept")
+                }
             } else if let problem = player.problem {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm).accessibilityHidden(true)
@@ -230,9 +244,9 @@ struct SmallPlayer: View {
     private var message: String? { player.isListeningForComment ? "Say your comment, or wait" : said ?? player.problem }
     private var detail: some View {
         Group {
-            if player.isListeningForComment || said != nil {
+            if player.isListeningForComment || said?.isKept == true {
                 Text(message ?? "").foregroundStyle(gold).fontWeight(.semibold).accessibilityIdentifier("mini-kept")
-            } else if let problem = player.problem {
+            } else if let problem = said ?? player.problem {
                 HStack(spacing: 4) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm); Text(problem).foregroundStyle(.secondary) }.accessibilityIdentifier("mini-problem")
             } else {
                 Text(player.duration > 0 ? TimeText.text(max(0, player.duration - player.position)) + " left" : player.current?.show.title ?? "").foregroundStyle(.secondary)

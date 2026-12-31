@@ -9,10 +9,15 @@ struct TimeLine: View {
     var marks: [Double]
     var seek: (Double) -> Void
     @GestureState private var dragged: Double?
+    /// Which way the finger went, decided once in the first 10 points; nil before that.
+    @State private var sideways: Bool?
 
+    private func way(_ g: DragGesture.Value) -> Bool? {
+        max(abs(g.translation.width), abs(g.translation.height)) < 10 ? nil : abs(g.translation.width) >= abs(g.translation.height)
+    }
     /// Where the finger is in the episode; nil for a pull downwards, which closes the page and must not move the place.
     private func place(_ g: DragGesture.Value, _ w: CGFloat) -> Double? {
-        guard duration > 0, abs(g.translation.height) <= max(10, abs(g.translation.width)) else { return nil }
+        guard duration > 0, (g.translation == .zero ? nil : sideways) ?? way(g) ?? true else { return nil }
         return min(1, max(0, g.location.x / w)) * duration
     }
 
@@ -36,7 +41,8 @@ struct TimeLine: View {
                 .frame(width: w, height: 26).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
                     .updating($dragged) { g, at, _ in at = place(g, w) }
-                    .onEnded { g in if let d = place(g, w) { seek(d) } })
+                    .onChanged { g in if g.translation == .zero { sideways = nil } else if sideways == nil { sideways = way(g) } }
+                    .onEnded { g in if let d = place(g, w) { seek(d) }; sideways = nil })
             }
             .frame(height: 26)
             .accessibilityElement().accessibilityLabel("Place in the episode")
