@@ -39,14 +39,17 @@ struct PlayerSheet: View {
             .modifier(Said(text: $said))
             .presentationDragIndicator(.visible)
             .onAppear { PictureArgs.apply(player) }
+            .accessibilityAction(.escape) { dismiss() }
             .screenID("player-sheet")
     }
 
     private func takeColour() async {
         guard let now = player.current else { return }
         if Store.isSample { tone = Cover.colour(now.show.title); return }
-        guard let url = now.artwork, let found = await Pictures.shared.tone(url), !Task.isCancelled else { return }
-        withAnimation(.easeInOut(duration: 0.4)) { tone = Color(found) }
+        var found: CoverTone.RGB?
+        if let url = now.artwork { found = await Pictures.shared.tone(url) }
+        // Without a picture the calm one, never the colour of the show before.
+        if !Task.isCancelled { withAnimation(.easeInOut(duration: 0.4)) { tone = Color(found ?? CoverTone.plain) } }
     }
 
     // MARK: Something is loaded
@@ -67,6 +70,7 @@ struct PlayerSheet: View {
 
     private func page(_ now: PlayingEpisode, cover: CGFloat) -> some View {
         VStack(spacing: 0) {
+            StorageBanner().padding(.top, 24)
             Spacer(minLength: 24)
             Artwork(url: now.artwork, seed: now.show.title, size: cover)
                 .scaleEffect(player.isPlaying ? 1 : 0.92).animation(.spring(duration: 0.35), value: player.isPlaying)
@@ -93,19 +97,19 @@ struct PlayerSheet: View {
         .padding(.horizontal, 28).padding(.bottom, 8).frame(maxWidth: 516)
     }
 
-    /// One line under the main button: a real problem, else what the press did, else the other way to press.
+    /// One line under the main button: what the press did, else what the player waits for or could not do, else the other way to press.
     @ViewBuilder private var line: some View {
         Group {
-            if let problem = player.problem {
+            if player.isListeningForComment {
+                Label("Kept. Say your comment, or wait", systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-comment")
+            } else if let said {
+                Label(said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
+            } else if let problem = player.problem {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm).accessibilityHidden(true)
                     Text(problem).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine).accessibilityIdentifier("listen-problem")
-            } else if player.isListeningForComment {
-                Label("Kept. Say your comment, or wait", systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-comment")
-            } else if let said {
-                Label(said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
             } else {
                 Text("or triple press on the AirPods").foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("listen-keep-hint")
             }
@@ -137,7 +141,7 @@ struct PlayerSheet: View {
         HStack(spacing: 0) {
             Button { showsSpeed = true } label: { item("Speed") { Text(ListenText.speed(player.speed) + "×").font(.headline).monospacedDigit() } }
                 .accessibilityLabel("Speed " + ListenText.speed(player.speed)).accessibilityIdentifier("listen-speed")
-                .popover(isPresented: $showsSpeed) { SpeedPicker().presentationCompactAdaptation(.popover).testLook() }
+                .popover(isPresented: $showsSpeed) { SpeedPicker().environment(\.colorScheme, .dark).presentationCompactAdaptation(.popover).presentationBackground(Color(white: 0.15)) }
             Menu {
                 Button("Off") { player.setSleep(minutes: nil) }.accessibilityIdentifier("sleep-off")
                 ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) min") { player.setSleep(minutes: m) }.accessibilityIdentifier("sleep-\(m)") }
@@ -188,14 +192,15 @@ struct SmallPlayer: View {
                     HStack(spacing: 10) {
                         Artwork(url: now.artwork, seed: now.show.title, size: 30)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(now.episode.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            if place != .inline { detail }
+                            // Folded there is one line only: what a press did goes before the title.
+                            if place != .inline || message == nil { Text(now.episode.title).font(.subheadline.weight(.semibold)).lineLimit(1) }
+                            if place != .inline || message != nil { detail }
                         }
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
                 }
-                .accessibilityLabel("Open the player: \(now.episode.title)").accessibilityIdentifier("mini-open")
+                .accessibilityLabel("Open the player: \(now.episode.title)").accessibilityValue(message ?? "").accessibilityIdentifier("mini-open")
                 Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 40, height: 44).contentShape(Rectangle()) }
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("mini-play")
                 Button { player.keep(from: .button) } label: {
@@ -211,20 +216,22 @@ struct SmallPlayer: View {
             }
         }
         .buttonStyle(.plain).padding(.horizontal, 14)
+        // Apple's glass bar has one height; larger words would be cut in it.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .modifier(Said(text: $said))
         .onAppear { PictureArgs.apply(player) }
         .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
     }
 
     private var gold: Color { Theme.ink(Theme.keep, scheme) }
+    /// What the last press did, or what the player waits for or could not do; nil when there is nothing to say.
+    private var message: String? { player.isListeningForComment ? "Say your comment, or wait" : said ?? player.problem }
     private var detail: some View {
         Group {
-            if player.problem != nil {
-                HStack(spacing: 4) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm); Text("Cannot play. Tap to see why") }.accessibilityIdentifier("mini-problem")
-            } else if player.isListeningForComment {
-                Text("Say your comment, or wait").foregroundStyle(gold).fontWeight(.semibold)
-            } else if let said {
-                Text(said).foregroundStyle(gold).fontWeight(.semibold).accessibilityIdentifier("mini-kept")
+            if player.isListeningForComment || said != nil {
+                Text(message ?? "").foregroundStyle(gold).fontWeight(.semibold).accessibilityIdentifier("mini-kept")
+            } else if let problem = player.problem {
+                HStack(spacing: 4) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm); Text(problem).foregroundStyle(.secondary) }.accessibilityIdentifier("mini-problem")
             } else {
                 Text(player.duration > 0 ? TimeText.text(max(0, player.duration - player.position)) + " left" : player.current?.show.title ?? "").foregroundStyle(.secondary)
             }
@@ -247,6 +254,7 @@ struct SearchScreen: View {
             let notes = asked ? NoteGroups.byEpisode(NoteSearch.filter(store.data.liveNotes, query)).flatMap(\.notes) : []
             let shows = ShowSearch.filter(store.data.liveShows, query)
             List {
+                StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 if !notes.isEmpty {
                     Section {
                         ForEach(notes) { note in

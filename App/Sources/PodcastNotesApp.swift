@@ -72,6 +72,8 @@ enum Part: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+struct NoteWriting: Identifiable, Equatable { let id: String }
+
 /// Where he is in the app. Launch arguments for pictures: `-open notes` (a part), `-note <id>` (a note).
 @MainActor @Observable
 final class Desk {
@@ -82,6 +84,9 @@ final class Desk {
     var showsSettings = false
     /// The player as a page on top (iPhone and iPad).
     var showsPlayer = false
+    /// The note whose own words he is writing. The page hangs on the main window, so neither a new note in the list
+    /// nor a change of the window's width can close it with his words in it.
+    var writing: NoteWriting?
 
     init() {
         let wanted = LaunchArg.value("-open") ?? ""
@@ -133,6 +138,7 @@ struct RootView: View {
         parts
             .notSavedAlert(onSheet: false)
             .overlay(alignment: .bottom) { UndoBar().padding(.bottom, undoLift) }
+            .background { Color.clear.sheet(item: Bindable(desk).writing) { w in OwnWordsEditor(noteID: w.id, text: store.data.note(w.id)?.ownWords ?? "").notSavedAlert().testLook() } }
             .onOpenURL { desk.open($0) }
             .onAppear { store.firstScreenShown() }
             #if os(macOS)

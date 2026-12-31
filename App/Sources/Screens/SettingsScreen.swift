@@ -63,6 +63,7 @@ struct SettingsScreen: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text("The episodes stay in your shows and can be loaded again. Your notes and their sound bits stay.") }
         }
+        .overlay(alignment: .bottom) { if isSheet { UndoBar().padding(.bottom, 14) } }
         .screenID("settings-screen")
     }
 

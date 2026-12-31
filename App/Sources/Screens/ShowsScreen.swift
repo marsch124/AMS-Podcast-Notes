@@ -114,19 +114,17 @@ struct ShowPage: View {
         let kept = Dictionary(grouping: store.data.liveNotes, by: \.episodeID).mapValues(\.count)
         return List {
             Section {
-                Spread {
-                    HStack(spacing: 8) {
-                        Artwork(address: show.artwork, seed: show.title, size: 72, colour: Theme.shows)
-                        VStack(alignment: .leading, spacing: 1) {
-                            if !show.author.isEmpty { Text(show.author).lineLimit(1) }
-                            Text(count(episodes.count, "episode") + (show.downloadsBySelf ? " · downloads by themselves" : "")).font(.subheadline).foregroundStyle(.secondary)
-                        }
+                HStack(spacing: 12) {
+                    Artwork(address: show.artwork, seed: show.title, size: 84, colour: Theme.shows)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if !show.author.isEmpty { Text(show.author).lineLimit(1) }
+                        Text(count(episodes.count, "episode")).font(.subheadline).foregroundStyle(.secondary)
+                        Button { setting = true } label: { Label("Show settings", systemImage: "slider.horizontal.3") }
+                            .buttonStyle(SoftButton(colour: Theme.shows)).fixedSize().padding(.top, 3).accessibilityIdentifier("show-settings")
                     }
-                } second: {
-                    Button { setting = true } label: { Label("Show settings", systemImage: "slider.horizontal.3") }
-                        .buttonStyle(SoftButton(colour: Theme.shows)).fixedSize().accessibilityIdentifier("show-settings")
+                    Spacer(minLength: 0)
                 }
-                
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 6, trailing: 10))
                 if let problem = feeds.problem(for: show) { ProblemLine(text: problem, id: "show-feed-problem") }
             }
             Section {
@@ -143,7 +141,7 @@ struct ShowPage: View {
                 if !episodes.isEmpty { Text("Tap plays. Swipe or hold an episode for the queue, the download and “played”.").accessibilityIdentifier("show-hint") }
             }
         }
-        .compactSections()
+        .compactSections().contentMargins(.top, 4, for: .scrollContent)
         .refreshable { await feeds.refresh(show: show) }
         .navigationTitle(show.title).inlineTitle()
         .sheet(isPresented: $setting) { ShowSettingsSheet(show: show, onRemoved: onRemoved).notSavedAlert().testLook() }

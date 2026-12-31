@@ -10,7 +10,7 @@ public enum ChangeLog {
         ChangeEntry(version: "0.2", date: "31 Dec 2026", new: [
             "A new look, after Apple’s guidelines, on iPhone, iPad and Mac.",
             "The player opens on top, as a page of its own, in the colour of the show’s picture.",
-            "The small player stands on glass above the tabs, on every page, with Pause and Keep.",
+            "The small player stands on glass at the foot of every page, with Pause and Keep.",
             "Search has its own place in the tab bar. It finds words in your notes, and your shows by name.",
             "How it works has pictures of the real pages, with numbers. A tap makes a picture bigger.",
         ], changed: [

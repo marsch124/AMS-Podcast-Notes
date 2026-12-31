@@ -15,7 +15,7 @@ Change a shared name only together with this file, and say so in your report.
 |---|---|
 | `Core/**` (PodcastCore: model, rules, sample), `App/Sources/Store.swift`, `StartLog.swift`, `Theme.swift`, `PodcastNotesApp.swift`, `App/Sources/Engine/EngineTypes.swift`, `project.yml`, `App/Config/**`, `Tools/**` | foundation. A lane may ADD (a new rule file in Core with its test, a new helper in Theme) but changes an existing name only with a line in its report. |
 | `App/Sources/Engine/Player.swift`, `Feeds.swift`, `Downloads.swift`, `NoteMaker.swift`, `Clips.swift`, new files in `Engine/`, `Shared/KeepIntent.swift`, `Extensions/Controls/**` | ENGINE. Fill the bodies; keep every property and signature listed below. |
-| `App/Sources/Screens/**` (`ListenScreen`, `NotesScreen`, `ShowsScreen`, `QueueScreen`, `SettingsScreen`, `GuideView`, new files), `UITests/**` | SCREENS. The four page structs keep their names (the shell makes them with `()`). |
+| `App/Sources/Screens/**` (`PlayerSheet`, `NotesScreen`, `ShowsScreen`, `QueueScreen`, `SettingsScreen`, `GuideView`, new files), `UITests/**` | SCREENS. The four page structs keep their names (the shell makes them with `()`). |
 | `Core/Sources/PodcastCore/Guide.swift`, `ChangeLog.swift`, `Docs/SPEC.md`, `Docs/what-to-test/**` | the texts helper / the lead. |
 
 ## Launch arguments

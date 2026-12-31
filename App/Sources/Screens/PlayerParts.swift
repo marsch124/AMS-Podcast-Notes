@@ -8,7 +8,13 @@ struct TimeLine: View {
     var duration: Double
     var marks: [Double]
     var seek: (Double) -> Void
-    @State private var dragged: Double?
+    @GestureState private var dragged: Double?
+
+    /// Where the finger is in the episode; nil for a pull downwards, which closes the page and must not move the place.
+    private func place(_ g: DragGesture.Value, _ w: CGFloat) -> Double? {
+        guard duration > 0, abs(g.translation.height) <= max(10, abs(g.translation.width)) else { return nil }
+        return min(1, max(0, g.location.x / w)) * duration
+    }
 
     var body: some View {
         let at = dragged ?? position
@@ -29,8 +35,8 @@ struct TimeLine: View {
                 }
                 .frame(width: w, height: 26).contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { g in if duration > 0 { dragged = min(1, max(0, g.location.x / w)) * duration } }
-                    .onEnded { _ in if let d = dragged { seek(d) }; dragged = nil })
+                    .updating($dragged) { g, at, _ in at = place(g, w) }
+                    .onEnded { g in if let d = place(g, w) { seek(d) } })
             }
             .frame(height: 26)
             .accessibilityElement().accessibilityLabel("Place in the episode")
@@ -74,7 +80,7 @@ struct SpeedPicker: View {
                 }
             }
         }
-        .padding(10).fixedSize()
+        .foregroundStyle(.white).padding(10).fixedSize()
         .accessibilityElement(children: .contain).accessibilityIdentifier("speed-picker")
     }
 }

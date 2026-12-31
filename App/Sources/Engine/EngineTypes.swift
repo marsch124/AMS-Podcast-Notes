@@ -16,7 +16,7 @@ struct PlayingEpisode: Equatable, Identifiable {
 
 /// Where a press came from.
 enum KeepSource: String, Sendable {
-    /// The big Keep button on the Listen page.
+    /// The big Keep button of the player.
     case button
     /// AirPods triple press or the Garmin's back button (the system's "previous track").
     case remote

@@ -11,7 +11,7 @@ public extension DayText {
     }
 }
 
-/// The Listen page's small lines.
+/// The player's small lines.
 public enum ListenText {
     /// What is left of the episode: "−34:05". Empty while the length is not known.
     public static func remaining(position: Double, duration: Double) -> String {

@@ -13,6 +13,11 @@ struct NotesScreen: View {
     /// iPhone: the open note. iPad and Mac: the chosen one.
     @State private var path: [String] = []
     @State private var chosen: String?
+    /// The note the page chose by itself (the first of the list), not he.
+    @State private var choseItself: String?
+    #if os(iOS)
+    @State private var columns = NavigationSplitViewVisibility.all
+    #endif
     @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 42
 
     private var isWide: Bool {
@@ -29,6 +34,15 @@ struct NotesScreen: View {
             if isWide { wide } else { narrow }
         }
         .screenID("notes-screen")
+        // The first note stays open when a newer one arrives above it.
+        .onChange(of: "\(isWide)|\(shownID ?? "")", initial: true) { _, _ in
+            if isWide, chosen == nil, let id = shownID { chosen = id; choseItself = id }
+        }
+        // A window made narrow or wide keeps the open note.
+        .onChange(of: isWide) { _, wide in
+            if wide { if let id = path.last { chosen = id; choseItself = nil }; path = [] }
+            else if let id = chosen, id != choseItself { path = [id] }
+        }
         // A link or `-note` names a note; it opens as soon as the data has it.
         .onChange(of: "\(desk.openNoteID ?? "")|\(store.data.notes.items.count)", initial: true) { _, _ in openWanted() }
     }
@@ -44,14 +58,14 @@ struct NotesScreen: View {
     }
 
     private var wide: some View {
-        NavigationSplitView {
+        split {
             list.navigationTitle("Notes")
                 #if os(macOS)
                 .searchable(text: $query, placement: .sidebar, prompt: "Search your notes")
                 .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 440)
                 .safeAreaInset(edge: .bottom) {
                     Label("Listening is on the iPhone", systemImage: "iphone").font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6).background(.bar)
                         .accessibilityIdentifier("mac-listening-line")
                 }
                 #else
@@ -63,12 +77,19 @@ struct NotesScreen: View {
                 if let id = shownID, store.data.note(id) != nil {
                     NoteScreen(noteID: id) { chosen = nil }.id(id)
                 } else {
-                    ContentUnavailableView(store.data.liveNotes.isEmpty ? "No notes yet" : "Choose a note", systemImage: Part.notes.symbol)
+                    ContentUnavailableView(store.data.liveNotes.isEmpty ? "No notes yet" : "No note has these words", systemImage: Part.notes.symbol)
                         .accessibilityIdentifier("note-none")
                 }
             }
         }
         .navigationSplitViewStyle(.balanced)
+    }
+    private func split(@ViewBuilder _ side: () -> some View, @ViewBuilder detail: () -> some View) -> some View {
+        #if os(iOS)
+        NavigationSplitView(columnVisibility: $columns, sidebar: side, detail: detail)
+        #else
+        NavigationSplitView(sidebar: side, detail: detail)
+        #endif
     }
     /// The note on the right: the chosen one while the list shows it, else the first of the list.
     private var shownID: String? {
@@ -87,34 +108,46 @@ struct NotesScreen: View {
         }
         desk.openNoteID = nil
         query = ""
-        if isWide { chosen = id } else { path = [id] }
+        if isWide { chosen = id; choseItself = nil } else { path = [id] }
     }
 
     // MARK: The list
 
-    private var list: some View {
+    /// Only the wide list selects: on the iPhone a list with a selection takes the tap, and the note would not open.
+    @ViewBuilder private var list: some View {
+        if isWide {
+            List(selection: Binding(get: { shownID }, set: { if let id = $0 { chosen = id; choseItself = nil } })) { rows }
+        } else {
+            List { rows }
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
         let all = store.data.liveNotes
         let shown = groups
-        return List(selection: isWide ? Binding(get: { shownID }, set: { if let id = $0 { chosen = id } }) : .constant(nil)) {
-            StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            if all.isEmpty {
-                empty
-            } else if shown.isEmpty {
-                Text("No note has these words.").foregroundStyle(.secondary).accessibilityIdentifier("notes-none-found")
-            }
-            ForEach(shown) { group in
-                Section {
-                    ForEach(group.notes) { note in row(note) }
-                } header: {
-                    HStack(spacing: 10) {
-                        Artwork(address: store.data.show(group.showID)?.artwork ?? "", seed: group.showTitle, size: 36, colour: Theme.shows)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(group.episodeTitle).font(.headline).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(1).accessibilityAddTraits(.isHeader)
-                            Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).quietDetail().lineLimit(1)
-                        }
+        StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        if all.isEmpty {
+            empty
+        } else if shown.isEmpty {
+            Text("No note has these words.").foregroundStyle(.secondary).accessibilityIdentifier("notes-none-found")
+        }
+        #if os(macOS)
+        if !query.trimmed.isEmpty, !shown.isEmpty {
+            Text(SearchCount.text(found: shown.reduce(0) { $0 + $1.notes.count }, total: all.count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).accessibilityIdentifier("notes-count")
+        }
+        #endif
+        ForEach(shown) { group in
+            Section {
+                ForEach(group.notes) { note in row(note) }
+            } header: {
+                HStack(spacing: 10) {
+                    Artwork(address: store.data.show(group.showID)?.artwork ?? "", seed: group.showTitle, size: 36, colour: Theme.shows)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(group.episodeTitle).font(.headline).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(1).accessibilityAddTraits(.isHeader)
+                        Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).quietDetail().lineLimit(1)
                     }
-                    .textCase(nil).accessibilityIdentifier("notes-group-\(group.id)")
                 }
+                .textCase(nil).accessibilityIdentifier("notes-group-\(group.id)")
             }
         }
     }
@@ -156,11 +189,13 @@ struct NotesScreen: View {
 struct NoteStatus: View {
     var note: Note
     var text: String
+    /// At most so many lines in a list; all of them on the note's own page.
+    var lines: Int? = 4
     var body: some View {
         if case .failed = note.state {
             ProblemLine(text: text, id: "note-status-\(note.id)")
         } else {
-            Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("note-status-\(note.id)")
         }
     }

@@ -61,7 +61,7 @@ public enum Guide {
         ]),
         Part(id: "mac", title: "On the Mac", symbol: "laptopcomputer", paint: Paint.settings, picture: "mac", marks: [], lines: [
             l("The Mac shows, searches and plays your notes; they come through iCloud."),
-            l("Listening is on the iPhone and iPad."),
+            l("Listening is on the iPhone."),
         ]),
     ]
     public static let signs: [Sign] = [

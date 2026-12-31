@@ -90,7 +90,7 @@ final class Player {
             return
         }
         guard Engine.plays else { return }
-        // Where he stopped last time is on the Listen page again, ready to carry on.
+        // Where he stopped last time is in the player again, ready to carry on.
         if let e = store.data.inProgress.first, let show = store.data.show(e.showID) {
             current = PlayingEpisode(show: show, episode: e, artwork: URL(string: show.artwork))
             position = e.position; duration = e.duration

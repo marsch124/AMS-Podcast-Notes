@@ -27,7 +27,8 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(app, "mac-listening-line").exists)
         #else
         XCTAssertTrue(tab(app, "notes").waitForExistence(timeout: 30))
-        for name in ["shows", "queue", "search", "notes"] {
+        // Search is last elsewhere (testSearch): while it is open iOS folds the other tabs into one button.
+        for name in ["shows", "queue", "notes"] {
             tab(app, name).tap()
             XCTAssertTrue(el(app, name + "-screen").waitForExistence(timeout: 10), name)
         }

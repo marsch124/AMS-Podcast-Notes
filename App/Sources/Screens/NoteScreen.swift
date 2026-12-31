@@ -15,7 +15,6 @@ struct NoteScreen: View {
     @Environment(Clips.self) private var clips
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
-    @State private var editing = PictureArgs.sheet("words")
     @State private var asksRemove = false
     @State private var paragonLine: String?
 
@@ -41,7 +40,7 @@ struct NoteScreen: View {
             }
             Section {
                 if !note.words.trimmed.isEmpty { Text(note.words).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-words-text") }
-                if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
+                if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status, lines: nil) }
                 if canTryAgain(note) {
                     Button("Try again", systemImage: "arrow.clockwise") { noteMaker.retry(note.id) }.accessibilityIdentifier("note-retry")
                 }
@@ -49,11 +48,10 @@ struct NoteScreen: View {
             comment(note)
             Section {
                 if !note.ownWords.trimmed.isEmpty { Text(note.ownWords).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-own-text") }
-                Button(note.ownWords.trimmed.isEmpty ? "Write" : "Change", systemImage: "square.and.pencil") { editing = true }.accessibilityIdentifier("note-own-edit")
+                Button(note.ownWords.trimmed.isEmpty ? "Write" : "Change", systemImage: "square.and.pencil") { desk.writing = NoteWriting(id: note.id) }.accessibilityIdentifier("note-own-edit")
             } header: { SmallHeading(text: "My own words", colour: Theme.note) }
         }
         .formStyle(.grouped).compactSections().contentMargins(.top, 4, for: .scrollContent)
-        .tint(Theme.note)
         #if os(macOS)
         .buttonStyle(.borderless)
         #endif
@@ -65,7 +63,8 @@ struct NoteScreen: View {
                 } label: { Label("More", systemImage: "ellipsis") }.accessibilityIdentifier("note-more")
             }
         }
-        .sheet(isPresented: $editing) { OwnWordsEditor(noteID: note.id, text: note.ownWords).notSavedAlert().testLook() }
+        .tint(Theme.note)
+        .onAppear { if PictureArgs.sheet("words") { desk.writing = NoteWriting(id: note.id) } }
         .confirmationDialog("Remove this note?", isPresented: $asksRemove, titleVisibility: .visible) {
             Button("Remove") {
                 if clips.isPlaying(note) { clips.stop() }

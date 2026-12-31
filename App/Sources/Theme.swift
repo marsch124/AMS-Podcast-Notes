@@ -166,25 +166,6 @@ struct PartHeading: View {
     }
 }
 
-/// Icon, small coloured name, and under it what is typed or chosen: one field of the form.
-struct Field<Content: View>: View {
-    var name: String
-    var symbol: String
-    var colour: Color
-    @ViewBuilder var content: Content
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            IconBadge(symbol: symbol, colour: colour, size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.caption.weight(.semibold)).foregroundStyle(Theme.ink(colour, scheme)).accessibilityHidden(true)
-                content.textFieldStyle(.plain).labelsHidden().frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .tightRow()
-    }
-}
-
 /// Two things on one line; under each other when the text is so large that they would be cut.
 struct Spread<A: View, B: View>: View {
     @ViewBuilder var first: A
@@ -194,26 +175,6 @@ struct Spread<A: View, B: View>: View {
             HStack { first; Spacer(minLength: 8); second }
             VStack(alignment: .leading, spacing: 6) { first; second }
         }
-    }
-}
-
-/// Things next to each other, going on in the next line when the line is full.
-struct Flow: Layout {
-    var spacing: CGFloat = 8
-    private func place(_ width: CGFloat, _ subviews: Subviews) -> (size: CGSize, at: [CGPoint]) {
-        var at: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
-        for s in subviews {
-            let z = s.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if x > 0, x + z.width > width { x = 0; y += row + spacing; row = 0 }
-            at.append(CGPoint(x: x, y: y)); x += z.width + spacing; row = max(row, z.height); widest = max(widest, x - spacing)
-        }
-        return (CGSize(width: widest, height: y + row), at)
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { place(proposal.width ?? .infinity, subviews).size }
-    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        // The same width as when it was measured: with its own narrow one, a button that grew a hair fell into a row nobody had made room for.
-        let width = max(b.width, proposal.width ?? b.width)
-        for (s, p) in zip(subviews, place(width, subviews).at) { s.place(at: CGPoint(x: b.minX + p.x, y: b.minY + p.y), proposal: ProposedViewSize(width: width, height: nil)) }
     }
 }
 
@@ -246,20 +207,12 @@ extension Notice where Actions == EmptyView {
 }
 
 extension View {
-    func tightRow() -> some View { listRowInsets(EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)) }
     /// A page that opens on top starts right under its title.
     func tightPage() -> some View { contentMargins(.top, 8, for: .scrollContent) }
     func screenID(_ id: String) -> some View { accessibilityElement(children: .contain).accessibilityIdentifier(id) }
     func inlineTitle() -> some View {
         #if os(iOS)
         return navigationBarTitleDisplayMode(.inline)
-        #else
-        return self
-        #endif
-    }
-    func numberPad() -> some View {
-        #if os(iOS)
-        return keyboardType(.numberPad)
         #else
         return self
         #endif
