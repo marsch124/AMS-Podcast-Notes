@@ -93,7 +93,7 @@ struct NotesScreen: View {
                 } header: {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(group.episodeTitle).font(.headline).foregroundStyle(Theme.ink(Theme.notes, scheme)).lineLimit(1).accessibilityAddTraits(.isHeader)
-                        Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).quietDetail().lineLimit(1)
                     }
                     .textCase(nil).accessibilityIdentifier("notes-group-\(group.id)")
                 }

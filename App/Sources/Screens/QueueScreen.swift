@@ -26,7 +26,7 @@ struct QueueScreen: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             PartHeading(text: "Up next", symbol: Part.queue.symbol, colour: Theme.shows)
                             Text(count(queued.count, "episode") + " · " + TimeText.length(queued.reduce(0) { $0 + left($1) }))
-                                .font(.subheadline).foregroundStyle(.secondary).textCase(nil).accessibilityIdentifier("queue-sum")
+                                .font(.subheadline).quietDetail().textCase(nil).accessibilityIdentifier("queue-sum")
                         }
                     } footer: {
                         #if os(macOS)

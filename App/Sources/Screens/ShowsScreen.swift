@@ -144,7 +144,7 @@ struct ShowPage: View {
             } header: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     SmallHeading(text: "Episodes", colour: Theme.shows)
-                    Text("newest first").font(.subheadline).foregroundStyle(.secondary).textCase(nil)
+                    Text("newest first").font(.subheadline).quietDetail().textCase(nil)
                 }
             } footer: {
                 if !episodes.isEmpty { Text("Tap plays. Swipe or hold an episode for the queue, the download and “played”.").accessibilityIdentifier("show-hint") }

@@ -98,7 +98,7 @@ struct ListenScreen: View {
         Flow(spacing: 6) {
             Button { showsSpeed = true } label: { Chip(text: "Speed " + ListenText.speed(player.speed), symbol: "speedometer", colour: Theme.shows) }
                 .buttonStyle(.plain).accessibilityIdentifier("listen-speed")
-                .popover(isPresented: $showsSpeed) { SpeedPicker().presentationCompactAdaptation(.popover).testLook() }
+                .popover(isPresented: $showsSpeed) { SpeedPicker().presentationCompactAdaptation(.popover).presentationBackground(Theme.card).testLook() }
             Menu {
                 Button("Off") { player.setSleep(minutes: nil) }.accessibilityIdentifier("sleep-off")
                 ForEach([15, 30, 45, 60], id: \.self) { m in

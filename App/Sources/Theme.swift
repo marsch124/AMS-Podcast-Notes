@@ -32,6 +32,8 @@ enum Theme {
         #endif
     }
     /// Words in a colour: brighter at night; by day darkened until they stand out 4.5 to 1 on their own wash.
+    /// Grey detail inside a list heading, where the system's own grey is dimmed twice.
+    static func quiet(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color(white: 0.66) : Color(white: 0.42) }
     static func ink(_ c: Color, _ scheme: ColorScheme) -> Color {
         let r = c.resolve(in: EnvironmentValues())
         let rgb = [Double(r.red), Double(r.green), Double(r.blue)]
@@ -142,6 +144,15 @@ private struct TightLabel: LabelStyle {
 }
 
 /// A part's heading: its symbol and name in its own colour.
+private struct QuietDetail: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    func body(content: Content) -> some View { content.foregroundStyle(Theme.quiet(scheme)) }
+}
+extension View {
+    /// Grey detail in a list heading that stays readable.
+    func quietDetail() -> some View { modifier(QuietDetail()) }
+}
+
 struct PartHeading: View {
     var text: String
     var symbol: String
