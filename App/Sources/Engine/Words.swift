@@ -85,6 +85,9 @@ enum Words {
             case .cannot: break
             }
         }
+        // One of his languages is not ready yet: only a hearing the engine is very sure of counts now, else English
+        // words would be made of a Swedish comment.
+        if let l = later, let pick = WordsLanguage.best(hearings), (hearings[pick].confidence ?? 0) < 0.85 { return .later(language: l) }
         if let pick = WordsLanguage.best(hearings) { return .words(hearings[pick].text, language: names[pick]) }
         // A language that might have understood him is not ready yet: wait for it before giving up.
         if let later { return .later(language: later) }

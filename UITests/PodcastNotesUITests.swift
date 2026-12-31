@@ -8,6 +8,15 @@ final class PodcastNotesUITests: XCTestCase {
     }
     private func el(_ app: XCUIApplication, _ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
+    /// A tab: iOS does not hand a tab's identifier to its tab bar, so there it is found by its word.
+    private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        #if os(macOS)
+        return el(app, "tab-" + name)
+        #else
+        return app.tabBars.buttons[name.capitalized].firstMatch
+        #endif
+    }
+
     /// The shell: the four tabs are there (on the Mac: Notes and Settings), and each opens its page.
     func testTabs() {
         let app = launch()
@@ -16,10 +25,11 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(app, "tab-settings").exists)
         XCTAssertTrue(el(app, "mac-listening-line").exists)
         #else
-        XCTAssertTrue(el(app, "tab-listen").waitForExistence(timeout: 30))
-        for (tab, screen) in [("tab-notes", "notes-screen"), ("tab-shows", "shows-screen"), ("tab-queue", "queue-screen"), ("tab-listen", "listen-screen")] {
-            XCTAssertTrue(el(app, tab).exists, tab)
-            el(app, tab).tap()
+        XCTAssertTrue(tab(app, "listen").waitForExistence(timeout: 30))
+        for name in ["notes", "shows", "queue", "listen"] {
+            let screen = name + "-screen"
+            XCTAssertTrue(tab(app, name).exists, name)
+            tab(app, name).tap()
             XCTAssertTrue(el(app, screen).waitForExistence(timeout: 10), screen)
         }
         #endif
@@ -28,8 +38,8 @@ final class PodcastNotesUITests: XCTestCase {
     /// The main path on invented data: open a note and play its sound bit again; then Shows and a show's page.
     func testNoteAndShow() {
         let app = launch()
-        XCTAssertTrue(el(app, "tab-notes").waitForExistence(timeout: 30))
-        el(app, "tab-notes").tap()
+        XCTAssertTrue(tab(app, "notes").waitForExistence(timeout: 30))
+        tab(app, "notes").tap()
         XCTAssertTrue(el(app, "notes-search").waitForExistence(timeout: 10))
         let row = el(app, "note-note_sample1")
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -46,7 +56,7 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(app, "note-copy").exists)
         #if !os(macOS)
         // The Mac has no Shows: listening is on the iPhone.
-        el(app, "tab-shows").tap()
+        tab(app, "shows").tap()
         XCTAssertTrue(el(app, "shows-screen").waitForExistence(timeout: 10))
         XCTAssertTrue(el(app, "shows-add").exists)
         let show = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'show-show_'")).firstMatch
