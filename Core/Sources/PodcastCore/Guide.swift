@@ -36,13 +36,13 @@ public enum Guide {
             n(4, "Speed and sound, sleep timer, speaker, the episode’s page, queue."),
             l("Pull the page down to close it; the podcast plays on."),
         ]),
-        Part(id: "speed", title: "Speed and sound", symbol: "waveform", paint: Paint.shows, picture: "speed", marks: [Mark(n: 1, x: 14, y: 70), Mark(n: 2, x: 14, y: 143), Mark(n: 3, x: 14, y: 187)], lines: [
+        Part(id: "speed", title: "Speed and sound", symbol: "waveform", paint: Paint.shows, picture: "speed", marks: [Mark(n: 1, x: 340, y: 78), Mark(n: 2, x: 250, y: 149), Mark(n: 3, x: 250, y: 193)], lines: [
             n(1, "Tap a speed, or go a tenth slower or faster."),
             n(2, "Only for this show: the other shows keep their speed."),
             n(3, "Skip silence saves time; it needs the episode on the iPhone."),
             l("Clearer voices helps in traffic and wind."),
         ]),
-        Part(id: "episode", title: "Chapters and text", symbol: "text.alignleft", paint: Paint.listen, picture: "episode", marks: [Mark(n: 1, x: 14, y: 218), Mark(n: 2, x: 14, y: 590)], lines: [
+        Part(id: "episode", title: "Chapters and text", symbol: "text.alignleft", paint: Paint.listen, picture: "episode", marks: [Mark(n: 1, x: 14, y: 231), Mark(n: 2, x: 14, y: 661)], lines: [
             n(1, "Tap a chapter to go there; the one that plays is blue."),
             n(2, "Tap a time to go there, or a link to open it."),
             l("Not every show gives chapters."),

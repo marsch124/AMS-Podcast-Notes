@@ -12,10 +12,11 @@ public struct Chapter: Codable, Equatable, Sendable {
 
 /// Where chapters come from, best first: the sound file itself, the feed, the feed's chapter file, the times in the text.
 public enum Chapters {
+    private static let longest = 360_000.0        // a hundred hours: anything above is a damaged number
     /// In order, with a name, each start once, inside the episode. Fewer than two are no chapters.
     public static func tidy(_ list: [Chapter], duration: Double = 0) -> [Chapter] {
         var seen = Set<Int>(), out: [Chapter] = []
-        for c in list.sorted(by: { $0.start < $1.start }) where c.start.isFinite && c.start >= 0 && (duration <= 0 || c.start < duration) && seen.insert(Int(c.start * 10)).inserted {
+        for c in list.sorted(by: { $0.start < $1.start }) where c.start.isFinite && c.start >= 0 && c.start < longest && (duration <= 0 || c.start < duration) && seen.insert(Int(c.start * 10)).inserted {
             var c = c
             c.title = c.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             if c.title.isEmpty { c.title = "Chapter \(out.count + 1)" }

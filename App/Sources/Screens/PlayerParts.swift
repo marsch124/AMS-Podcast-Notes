@@ -72,7 +72,6 @@ struct TimeLine: View {
 
 /// Speed and sound: one tap on a usual speed or a tenth slower or faster, for all shows or this one; under it what is done to the sound.
 struct SpeedPicker: View {
-    @Environment(Downloads.self) private var downloads
     @Environment(Player.self) private var player
     @Environment(Store.self) private var store
     private let usual: [[Double]] = [[0.8, 1, 1.2, 1.5], [1.8, 2, 2.5, 3]]
@@ -102,8 +101,8 @@ struct SpeedPicker: View {
             }
             Divider()
             SoundSwitches()
-            if store.data.settings.skipSilence, let now = player.current, downloads.localFile(for: now.id) == nil {
-                Text("Silence is skipped once the episode is loaded.").font(.footnote).foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("sound-silence-waits")
+            if store.data.settings.skipSilence, player.current != nil, player.loadedIsStream {
+                Text("This episode still plays from the internet: its silence stays.").font(.footnote).foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("sound-silence-waits")
             }
         }
         .tint(Theme.shows).foregroundStyle(.white).padding(12).fixedSize()

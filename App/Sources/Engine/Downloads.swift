@@ -263,8 +263,11 @@ final class Downloads {
             // Removed, fetched again or taken into the player meanwhile: the video stays as it is, for another time.
             guard self.entries[id]?.file == e.file, self.entries[id]?.here == true, free(id) else { try? FileManager.default.removeItem(at: new); return }
             self.entries[id]?.slim = true
-            if done { self.entries[id]?.file = name; try? FileManager.default.removeItem(at: old) }
-            self.save(); self.measure()
+            if done { self.entries[id]?.file = name }
+            // Written down first: when the app ends right here, the list names a file that is there.
+            self.save()
+            if done { try? FileManager.default.removeItem(at: old) }
+            self.measure()
             self.slimNext()
         }
     }

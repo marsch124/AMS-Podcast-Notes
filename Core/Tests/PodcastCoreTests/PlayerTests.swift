@@ -3,6 +3,14 @@ import XCTest
 
 /// 0.4: the player's rules, each with one small test on invented data.
 final class PlayerTests: XCTestCase {
+    /// Damaged numbers never stop the app; without a guid the first address names the episode, also when the sound is taken from the second.
+    func testDamagedAndDoubled() {
+        XCTAssertEqual(Chapters.tidy([Chapter(start: 0, title: "a"), Chapter(start: 1e300, title: "b"), Chapter(start: 9, title: "c")]).count, 2)
+        XCTAssertFalse(TimeText.text(1e300).isEmpty)
+        let feed = Feed.parse(Data("<rss><channel><title>T</title><item><title>E</title><enclosure url=\"https://a.example.com/v.mp4\" type=\"video/mp4\"/><enclosure url=\"https://a.example.com/s.mp3\" type=\"audio/mpeg\"/></item></channel></rss>".utf8))
+        XCTAssertEqual(feed?.episodes.first?.key, "https://a.example.com/v.mp4"); XCTAssertEqual(feed?.episodes.first?.audio, "https://a.example.com/s.mp3")
+    }
+
     func testJumpsAndStepBack() {
         XCTAssertEqual([5, 15, 22, 40, 500].map(Jump.tidy), [10, 15, 15, 45, 60])
         XCTAssertEqual(StepBack.place(100, back: 3), 97)

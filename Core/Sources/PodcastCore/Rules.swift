@@ -20,13 +20,13 @@ public enum Clip {
 /// A time in an episode as text: "0:07", "23:41", "1:02:03".
 public enum TimeText {
     public static func text(_ seconds: Double) -> String {
-        let s = Int(max(0, seconds.isFinite ? seconds : 0).rounded(.down))
+        let s = Int(min(1e9, max(0, seconds.isFinite ? seconds : 0)).rounded(.down))
         let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }
     /// How long something is, in words: "45 sec", "12 min", "1 h 5 min".
     public static func length(_ seconds: Double) -> String {
-        let s = Int(max(0, seconds.isFinite ? seconds : 0).rounded())
+        let s = Int(min(1e9, max(0, seconds.isFinite ? seconds : 0)).rounded())
         if s < 60 { return "\(s) sec" }
         let m = Int((Double(s) / 60).rounded())
         return m < 60 ? "\(m) min" : m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min"

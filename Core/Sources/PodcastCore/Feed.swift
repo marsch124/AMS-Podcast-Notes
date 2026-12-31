@@ -126,20 +126,22 @@ public enum Feed {
         private var path: [String] = []
         private var text = ""
         private var item: FeedEpisode?
-        private var guid = "", summary = "", describe = "", encoded = ""
+        private var guid = "", firstSound = "", summary = "", describe = "", encoded = ""
 
         func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes: [String: String] = [:]) {
             let n = name.lowercased()
             path.append(n); text = ""
             switch n {
             case "channel": sawChannel = true
-            case "item": item = FeedEpisode(showID: "", key: "", title: "", audio: ""); guid = ""; summary = ""; describe = ""; encoded = ""
+            case "item": item = FeedEpisode(showID: "", key: "", title: "", audio: ""); guid = ""; firstSound = ""; summary = ""; describe = ""; encoded = ""
             case "enclosure":
                 // The first enclosure that is sound (or names no kind) is the episode; a video only when there is no sound beside it.
                 guard item != nil, let url = attributes["url"]?.trimmed, !url.isEmpty else { break }
                 let kind = attributes["type"]?.trimmed.lowercased() ?? ""
                 guard kind.isEmpty || kind.hasPrefix("audio") || kind.hasPrefix("video") else { break }
                 guard item?.audio.isEmpty == true || (item?.isVideo == true && !kind.hasPrefix("video")) else { break }
+                // Without a guid the first address names the episode, as it always did: his place and notes hang on it.
+                if firstSound.isEmpty { firstSound = url }
                 item?.audio = url; item?.kind = kind; item?.bytes = Int(attributes["length"]?.trimmed ?? "") ?? 0
             case "itunes:image":
                 if let href = attributes["href"]?.trimmed, !href.isEmpty, item == nil { feed.artwork = href }
@@ -173,7 +175,7 @@ public enum Feed {
                 case "content:encoded": encoded = value
                 case "item":
                     if var e = item {
-                        e.key = guid.isEmpty ? e.audio : guid
+                        e.key = guid.isEmpty ? firstSound : guid
                         e.about = Feed.plainText(describe.isEmpty ? summary : describe)
                         if e.title.isEmpty { e.title = "Episode without a name" }
                         feed.episodes.append(e)

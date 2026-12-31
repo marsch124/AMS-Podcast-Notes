@@ -77,6 +77,7 @@ final class Player {
     @ObservationIgnored private var lastKeptSeconds = 0.0
     @ObservationIgnored private var furtherLine: String?
     @ObservationIgnored private var isAfterPress = false
+    @ObservationIgnored private var unreadable: String?
     /// A note that may still go further back: it is not cut yet.
     @ObservationIgnored private var settling: String?
     /// While he practises, every press goes to the practice page and does nothing else.
@@ -89,7 +90,7 @@ final class Player {
     /// When it last stopped playing (a pause, a call, the end); nil = not since the app started.
     @ObservationIgnored private var pausedAt: Date?
     /// The loaded sound comes from the internet, not from the episode's file.
-    @ObservationIgnored private var loadedIsStream = false
+    private(set) var loadedIsStream = false
     /// The episode that just played to its end: a press right after it is meant for its last half minute.
     @ObservationIgnored private var ended: (episode: PlayingEpisode, length: Double, at: Date, streamed: Bool)?
     @ObservationIgnored private var flowWatch: NSKeyValueObservation?
@@ -326,7 +327,7 @@ final class Player {
     }
     /// Silence can only be skipped in the file: while he listens, the file takes over where the internet's copy is.
     private func goOnFromFile() {
-        guard loadedIsStream, isPlaying, store.data.settings.skipSilence, !isListeningForComment, !isSeeking, startAt == nil, engine?.timeControlStatus == .playing, fileCanTakeOver else { return }
+        guard loadedIsStream, isPlaying, store.data.settings.skipSilence, !isListeningForComment, !isAfterPress, !isSeeking, startAt == nil, engine?.timeControlStatus == .playing, fileCanTakeOver else { return }
         position = livePosition
         load()
     }
@@ -402,7 +403,10 @@ final class Player {
             let made = SoundChain(want)
             chain = made
             Task {
-                guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first, self.chain === made, self.engine?.currentItem === item else { return }
+                let track = try? await item.asset.loadTracks(withMediaType: .audio).first
+                guard self.chain === made, self.engine?.currentItem === item else { return }
+                // Not reached (a weak internet): the next change or load tries again.
+                guard let track else { self.chain = nil; return }
                 item.audioMix = SoundTap.mix(track, made)
             }
         }
@@ -414,15 +418,16 @@ final class Player {
     private func readSound() {
         // The file went (removed, or fetched afresh): what was known of it goes too.
         if let map, map.id == current?.id, downloads.localFile(for: map.id) == nil { self.map = nil }
-        guard Engine.plays, let id = current?.id, loadedID == id, map?.id != id, mapWork?.id != id, store.data.settings.skipSilence || store.data.settings.sameLoudness,
+        if let id = unreadable, downloads.localFile(for: id) == nil { unreadable = nil }
+        guard Engine.plays, let id = current?.id, loadedID == id, map?.id != id, mapWork?.id != id, unreadable != id, store.data.settings.skipSilence || store.data.settings.sameLoudness,
               let file = downloads.localFile(for: id) else { return }
         mapWork?.task.cancel()
         mapWork = (id, Task {
             var found = await Task.detached(priority: .utility) { SoundReader.kept(id) }.value
             if found == nil, let made = await SoundReader.read(file) { found = made; LocalFile.write(made, to: SoundReader.url(id)) }
             guard !Task.isCancelled else { return }
-            // One that cannot be read is not tried again and again: an empty map says "nothing known".
-            self.map = (id, found ?? SoundMap(level: nil, length: 0, skips: []))
+            // One that cannot be read is not tried again and again, until its file is another one.
+            if let found { self.map = (id, found) } else { self.unreadable = id }
             self.mapWork = nil
             self.soundWishes()
         })
@@ -557,6 +562,8 @@ final class Player {
                     let show = store.data.show(cur.show.id) ?? cur.show
                     at = ShowEnds.start(opening: show.skipStart, end: show.skipEnd, duration: d); position = at
                 }
+                // Once: a later load (the file takes over, a stall) goes on where he is.
+                beganAfterOpening = false
                 jump(engine, to: at)
             }
             for track in item.tracks where track.assetTrack?.mediaType == .video { track.isEnabled = false }

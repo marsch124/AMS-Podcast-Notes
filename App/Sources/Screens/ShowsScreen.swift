@@ -152,14 +152,11 @@ struct ShowPage: View {
         let state = downloads.state(of: e.id)
         let played = mark?.played == true, queued = store.data.queue.contains(e.id)
         let isCurrent = player.current?.id == e.id
-        let at = isCurrent ? player.position : mark?.position ?? 0
         return Button { player.play(e) } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.title).lineLimit(2).foregroundStyle(isCurrent ? Theme.ink(Theme.listen, scheme) : Color.primary)
-                    Text(EpisodeLine.text(date: e.date, duration: e.duration, position: at, played: played) + (e.isVideo ? " · video" : "") + (isCurrent ? " · in the player" : ""))
-                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    if let part = EpisodeLine.part(position: at, duration: e.duration > 0 ? e.duration : mark?.duration ?? 0, played: played) { HeardBar(part: part) }
+                    HeardLine(episode: e, mark: mark, isCurrent: isCurrent)
                     if case .failed(let why) = state { ProblemLine(text: why, id: "episode-problem-\(e.id)") }
                 }
                 Spacer(minLength: 4)
@@ -200,6 +197,18 @@ struct ShowPage: View {
     private func setPlayed(_ e: FeedEpisode, _ played: Bool) {
         guard store.remember(e) != nil else { _ = store.refusesChanges(); return }
         store.editEpisode(e.id) { $0.played = played }
+    }
+}
+
+/// The grey line and the bar of an episode. A view of its own: only the one in the player follows the seconds, not the whole list.
+private struct HeardLine: View {
+    @Environment(Player.self) private var player
+    var episode: FeedEpisode, mark: EpisodeMark?, isCurrent: Bool
+    var body: some View {
+        let at = isCurrent ? player.position : mark?.position ?? 0, played = mark?.played == true
+        Text(EpisodeLine.text(date: episode.date, duration: episode.duration, position: at, played: played) + (episode.isVideo ? " · video" : "") + (isCurrent ? " · in the player" : ""))
+            .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        if let part = EpisodeLine.part(position: at, duration: episode.duration > 0 ? episode.duration : mark?.duration ?? 0, played: played) { HeardBar(part: part) }
     }
 }
 

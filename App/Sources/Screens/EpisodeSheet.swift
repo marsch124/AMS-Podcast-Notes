@@ -8,7 +8,6 @@ struct EpisodeSheet: View {
     @Environment(Player.self) private var player
     @Environment(EpisodeFacts.self) private var facts
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -22,7 +21,7 @@ struct EpisodeSheet: View {
                             if facts.isVideo { Text("A video. Podcast Notes plays its sound.").font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("episode-video") }
                         }
                     }
-                    if !facts.chapters.isEmpty { chapters }
+                    if !facts.chapters.isEmpty { ChapterRows(chapters: facts.chapters) }
                     text
                 } else {
                     Text("Nothing is playing").foregroundStyle(.secondary)
@@ -33,28 +32,6 @@ struct EpisodeSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.listen).accessibilityIdentifier("episode-done") } }
         }
         .screenID("episode-sheet")
-    }
-
-    private var chapters: some View {
-        let at = Chapters.index(at: player.position, in: facts.chapters)
-        return Section {
-            ForEach(Array(facts.chapters.enumerated()), id: \.offset) { i, c in
-                HStack(spacing: 8) {
-                    Button { player.seek(to: c.start) } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(TimeText.text(c.start)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 52, alignment: .trailing)
-                            Text(c.title).foregroundStyle(i == at ? Theme.ink(Theme.listen, scheme) : .primary).fontWeight(i == at ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).accessibilityAddTraits(i == at ? .isSelected : []).accessibilityIdentifier("chapter-\(i)")
-                    if let link = c.link.flatMap(URL.init(string:)) {
-                        Button { openURL(link) } label: { Label("Link", systemImage: "safari") }.buttonStyle(SoftButton(colour: Theme.listen)).fixedSize()
-                    }
-                }
-            }
-        } header: { PartHeading(text: "Chapters", symbol: "list.number", colour: Theme.listen) } footer: { Text("Tap a chapter to go there.") }
     }
 
     private var text: some View {
@@ -85,6 +62,35 @@ struct EpisodeSheet: View {
             if let t = p.time { a.link = URL(string: "podcast-time://at/\(Int(t))") } else if let l = p.link { a.link = URL(string: l) }
             all += a
         }
+    }
+}
+
+/// The chapters. A view of its own: it follows the seconds, the long text beside it does not.
+private struct ChapterRows: View {
+    @Environment(Player.self) private var player
+    @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
+    var chapters: [Chapter]
+    var body: some View {
+        let at = Chapters.index(at: player.position, in: chapters)
+        return Section {
+            ForEach(Array(chapters.enumerated()), id: \.offset) { i, c in
+                HStack(spacing: 8) {
+                    Button { player.seek(to: c.start) } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(TimeText.text(c.start)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 52, alignment: .trailing)
+                            Text(c.title).foregroundStyle(i == at ? Theme.ink(Theme.listen, scheme) : .primary).fontWeight(i == at ? .semibold : .regular).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(i == at ? .isSelected : []).accessibilityIdentifier("chapter-\(i)")
+                    if let link = c.link.flatMap(URL.init(string:)) {
+                        Button { openURL(link) } label: { Label("Link", systemImage: "safari") }.buttonStyle(SoftButton(colour: Theme.listen)).fixedSize()
+                    }
+                }
+            }
+        } header: { PartHeading(text: "Chapters", symbol: "list.number", colour: Theme.listen) } footer: { Text("Tap a chapter to go there.") }
     }
 }
 

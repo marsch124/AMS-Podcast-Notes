@@ -47,6 +47,8 @@ enum SoundReader {
                 guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
                 // A gap in the file: filled up, so that the times stay right.
                 let at = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
+                // Ten minutes of nothing: the file's times are damaged.
+                if at.isFinite, at - Double(out.count) * step > 600 { reader.cancelReading(); return nil }
                 if at.isFinite, at - Double(out.count) * step > 0.1 { sum = 0; n = 0; while Double(out.count + 1) * step <= at { out.append(-120) } }
                 let bytes = CMBlockBufferGetDataLength(block)
                 var samples = [Int16](repeating: 0, count: bytes / 2)

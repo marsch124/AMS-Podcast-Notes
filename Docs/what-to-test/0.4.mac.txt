@@ -2,5 +2,4 @@ AMS Podcast Notes 0.4 on the Mac.
 
 This version is about the player on the iPhone and iPad. On the Mac your notes work as before.
 
-1. Open the app: are all your notes there?
-2. Settings: the choices for the player are the same as on the iPhone, and a change arrives there.
+Open the app: are all your notes there?
