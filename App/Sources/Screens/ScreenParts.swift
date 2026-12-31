@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 import PodcastCore
 #if canImport(UIKit)
 import UIKit
@@ -15,13 +16,13 @@ struct Artwork: View {
     var url: URL? = nil
     var size: CGFloat
     var colour: Color = Theme.listen
+    @State private var picture: CGImage?
     var body: some View {
         let u = url ?? URL(string: address)
         Group {
             if let u, !Store.isSample, u.scheme?.lowercased().hasPrefix("http") == true {
-                AsyncImage(url: u) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() } else { blank }
-                }
+                Group { if let picture { Image(decorative: picture, scale: 1).resizable().scaledToFill() } else { blank } }
+                    .task(id: u) { picture = await Pictures.shared.get(u) }
             } else { blank }
         }
         .frame(width: size, height: size)
@@ -33,6 +34,37 @@ struct Artwork: View {
             Rectangle().fill(colour.gradient)
             Image(systemName: "mic.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
         }
+    }
+}
+
+/// Show pictures: fetched once, made small (feeds send up to 3000 points), kept in memory, tried again when the net fails.
+actor Pictures {
+    static let shared = Pictures()
+    private var kept: [URL: CGImage] = [:]
+    private var running: [URL: Task<CGImage?, Never>] = [:]
+
+    func get(_ url: URL) async -> CGImage? {
+        if let k = kept[url] { return k }
+        // The fetch is its own task: a row that scrolls away does not break it off for the others.
+        let task = running[url] ?? Task { await Self.fetch(url) }
+        running[url] = task
+        let image = await task.value
+        running[url] = nil
+        if let image { if kept.count > 150 { kept.removeAll() }; kept[url] = image }
+        return image
+    }
+    private static func fetch(_ url: URL) async -> CGImage? {
+        for wait in [0.0, 2, 8] {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            var ask = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 30)
+            ask.setValue("image/*", forHTTPHeaderField: "Accept")
+            guard let (data, _) = try? await URLSession.shared.data(for: ask),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { continue }
+            let small: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 720,
+                                          kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true]
+            if let image = CGImageSourceCreateThumbnailAtIndex(source, 0, small as CFDictionary) { return image }
+        }
+        return nil
     }
 }
 

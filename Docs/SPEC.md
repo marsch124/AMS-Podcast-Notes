@@ -32,6 +32,7 @@ Version 0.1. Every word on every page: `SCREENS-FACTS.md`; every mark and colour
 - Settings: seconds before (15, 30, 45, 60), seconds after (0, 15, 30), the voice, the comment.
 
 ## From sound to words
+- Apple's speech permission is asked for only when a language needs the older recogniser.
 - When the seconds after the press have played, the part is cut from the loaded episode into a small sound file (mono) in `Clips/` in the app's iCloud folder. An episode that is not loaded yet is fetched first.
 - Words are made on the iPhone: Apple's transcriber (English, German and others), else Apple's dictation model (Swedish and others), else the older recogniser on the device. The language pack comes from Apple the first time. No sound is ever sent away.
 - The language is the one the feed names; without one, the languages of the iPhone, then English, Swedish, German.

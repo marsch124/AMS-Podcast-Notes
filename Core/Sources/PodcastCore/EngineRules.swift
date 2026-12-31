@@ -39,6 +39,8 @@ public struct CommentListener: Equatable, Sendable {
     public var margin = 10.0
     /// … and never quieter than this (dB below full).
     public var faintest = -50.0
+    /// After a voice: only sound within this many dB of that voice is still him; the murmur of a room or a street is not.
+    public var nearVoice = 15.0
     /// The microphone's first moments are not measured.
     public var settle = 0.4
     /// Readings at or below this are no sound at all (a microphone that is not running yet).
@@ -73,8 +75,9 @@ public struct CommentListener: Equatable, Sendable {
             loudest = max(loudest, lasting)
             if elapsed > settle {
                 if let f = floor {
-                    isVoice = lasting >= faintest && lasting >= f + margin
-                    isLoud = level >= faintest && level >= f + margin
+                    let enough = max(faintest, f + margin, heard ? loudest - nearVoice : -160)
+                    isVoice = lasting >= enough
+                    isLoud = level >= enough
                     floor = min(level, f + rise * seconds)
                 } else { floor = level }
                 // He spoke before the noise was known, and now it is that much quieter: that was a voice.

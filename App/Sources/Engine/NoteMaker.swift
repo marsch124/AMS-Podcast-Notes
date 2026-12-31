@@ -119,7 +119,17 @@ final class NoteMaker {
     /// Something changed (a press, a file arrived, the seconds after the press have played): look what can be done.
     func kick() {
         guard Engine.plays else { return }
-        if working { again = true; return }
+        if working {
+            again = true
+            // Words are being made, which can take long: the sound of a new note is cut beside it.
+            if inWords, sideCuts == nil {
+                sideCuts = Task {
+                    for id in mine.sorted() where store.data.notes[id]?.isRemoved == false { _ = await step(id, words: false) }
+                    sideCuts = nil
+                }
+            }
+            return
+        }
         working = true
         Task { await self.run() }
     }
@@ -128,15 +138,22 @@ final class NoteMaker {
 
     private func clipURL(_ noteID: String) -> URL? { store.clipsFolder?.appendingPathComponent(Note.clipName(noteID)) }
 
+    /// True while words are made (only then may `sideCuts` cut).
+    @ObservationIgnored private var inWords = false
+    @ObservationIgnored private var sideCuts: Task<Void, Never>?
+
     private func run() async {
         let hold = BackgroundHold("Finishing notes")
         var waits = false
         repeat {
+            inWords = false
+            await sideCuts?.value
             again = false
             waits = false
             let notes = mine.compactMap { store.data.notes[$0] }.sorted { $0.pressedAt < $1.pressedAt }
             // First every sound bit is cut (quick, and then the sound is safe); the words, which take long, after.
             for words in [false, true] {
+                inWords = words
                 for note in notes {
                     // A new press came while words were being made: its sound is cut first.
                     if words, again { break }
@@ -146,6 +163,7 @@ final class NoteMaker {
             }
             if await comments() { waits = true }
         } while again
+        inWords = false
         working = false
         count()
         hold.end()
@@ -185,6 +203,7 @@ final class NoteMaker {
                 return waitForEpisode(note)
             case .cut:
                 guard let episode else { return true }
+                if words { return true }        // cutting is the first round's work, or `sideCuts`'
                 lines[id] = nil
                 let made = NoteMaker.cuttingFolder.appendingPathComponent(Note.clipName(id))
                 var trouble: CutTrouble.Kind?

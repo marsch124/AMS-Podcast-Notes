@@ -96,22 +96,28 @@ enum Words {
     private static func hear(_ file: URL, language: String, gettingReady: @escaping @Sendable (String) -> Void) async -> Heard {
         let locale = Locale(identifier: WordsLanguage.locale(language))
         var failed = false
-        if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
+        // An engine that hung twice for this language is left alone until the next start; the older recognizer is asked.
+        let hung = await Hung.shared.times(language)
+        if hung >= 2 { failed = true }
+        else if SpeechTranscriber.isAvailable, let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
            known.language.languageCode == locale.language.languageCode {
-            do { let (t, sure) = try await transcribe(file, locale: known, language: language, gettingReady: gettingReady); return .text(t.trimmed, sure: sure) }
+            do { let (t, sure) = try await limited { try await transcribe(file, locale: known, language: language, gettingReady: gettingReady) }; return .text(t.trimmed, sure: sure) }
             catch is PackNotYet { return .later }
+            catch is TookTooLong { await Hung.shared.add(language); return .later }
             catch { failed = true }
         }
         else if let known = await DictationTranscriber.supportedLocale(equivalentTo: locale),
                 known.language.languageCode == locale.language.languageCode {
-            do { return .text(try await dictate(file, locale: known, language: language, gettingReady: gettingReady).trimmed, sure: nil) }
+            do { return .text(try await limited { try await dictate(file, locale: known, language: language, gettingReady: gettingReady) }.trimmed, sure: nil) }
             catch is PackNotYet { return .later }
+            catch is TookTooLong { await Hung.shared.add(language); return .later }
             catch { failed = true }
         }
         switch await recognise(file, locale: locale) {
         case .text(let t): return .text(t.trimmed, sure: nil)
         case .failed: return .failed
         case .off: return .off
+        case .later: return .later
         case .cannot: return failed ? .failed : .cannot
         }
     }
@@ -168,6 +174,30 @@ enum Words {
     }
     private enum Problem: Error { case pack }
 
+    // MARK: Nothing may hang
+
+    private struct TookTooLong: Error {}
+    private actor Hung {
+        static let shared = Hung()
+        private var count: [String: Int] = [:]
+        func times(_ language: String) -> Int { count[language] ?? 0 }
+        func add(_ language: String) { count[language, default: 0] += 1 }
+    }
+    /// The work, or `TookTooLong` after a minute. It returns even when the engine ignores that it is cancelled
+    /// (a kept bit is at most a minute and a half long and takes a few seconds).
+    private static func limited<T: Sendable>(_ seconds: Double = 60, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let once = Once()
+        return try await withCheckedThrowingContinuation { (c: CheckedContinuation<T, Error>) in
+            let task = Task {
+                do { let r = try await work(); if once.first() { c.resume(returning: r) } }
+                catch { if once.first() { c.resume(throwing: error) } }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                if once.first() { task.cancel(); c.resume(throwing: TookTooLong()) }
+            }
+        }
+    }
+
     /// How sure the transcriber was, over all its words.
     private final class Sureness: @unchecked Sendable {
         private let lock = NSLock()
@@ -201,12 +231,16 @@ enum Words {
 
     // MARK: The older recognizer (when the two above do not know the language, or failed)
 
-    private enum Old: Sendable { case text(String), cannot, off, failed }
+    private enum Old: Sendable { case text(String), cannot, off, failed, later }
 
     private static func recognise(_ file: URL, locale: Locale) async -> Old {
         guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.supportsOnDeviceRecognition else { return .cannot }
         var status = SFSpeechRecognizer.authorizationStatus()
-        if status == .notDetermined { status = await Permissions.speech() ? .authorized : SFSpeechRecognizer.authorizationStatus() }
+        if status == .notDetermined {
+            // Only this older recognizer needs Apple's permission, so it is asked for only here, with the app in front.
+            guard await Engine.isInFront else { return .later }
+            status = await Permissions.speech() ? .authorized : SFSpeechRecognizer.authorizationStatus()
+        }
         guard status == .authorized else { return .off }
         guard recognizer.isAvailable else { return .failed }
         let request = SFSpeechURLRecognitionRequest(url: file)

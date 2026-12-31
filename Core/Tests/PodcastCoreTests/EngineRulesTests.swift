@@ -30,6 +30,19 @@ final class EngineRulesTests: XCTestCase {
         XCTAssertEqual(l.elapsed, 9.3, accuracy: 0.11)
     }
 
+    /// Loudness readings of a real room: one sound near 6 s, then murmur that swings by 10 dB. The murmur must not hold the podcast.
+    func testRoomMurmurAfterAVoiceEndsTheComment() {
+        let room: [Double] = [-54,-49,-46,-36,-39,-45,-46,-43,-41,-40, -44,-42,-45,-43,-44,-42,-43,-42,-49,-55, -46,-44,-51,-45,-44,-54,-46,-30,-34,-44,
+            -50,-52,-50,-53,-55,-54,-54,-56,-50,-33, -29,-40,-33,-32,-43,-49,-51,-42,-38,-50, -55,-58,-60,-61,-61,-62,-64,-52,-43,-34,
+            -31,-24,-26,-26,-29,-31,-40,-32,-34,-40, -48,-56,-57,-57,-46,-41,-39,-47,-54,-48, -42,-49,-55,-54,-55,-54,-54,-49,-55,-48,
+            -48,-52,-55,-55,-52,-41,-44,-48,-54,-56, -57,-56,-58,-48,-45,-43,-50,-53,-54,-52, -53,-56,-57,-49,-47,-52,-54,-53,-54,-51]
+        var l = CommentListener()
+        var v = CommentListener.Verdict.carryOn
+        for level in room { v = l.hear(level: level, for: 0.1); if v != .carryOn { break } }
+        XCTAssertNotEqual(v, .carryOn)
+        XCTAssertLessThan(l.elapsed, 10.5)
+    }
+
     func testCommentWithNothingSaidEndsAfterThreeSeconds() {
         var l = CommentListener()
         XCTAssertEqual(feed(&l, -58, for: 5), .stop(heard: false))

@@ -174,7 +174,6 @@ enum Permissions {
         asked = true
         Task {
             if comment, microphone == .notAsked { _ = await AVAudioApplication.requestRecordPermission() }
-            if SFSpeechRecognizer.authorizationStatus() == .notDetermined { _ = await speech() }
         }
     }
     static func askMicrophone() async -> Bool { await AVAudioApplication.requestRecordPermission() }
