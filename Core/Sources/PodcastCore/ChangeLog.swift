@@ -28,6 +28,7 @@ public enum ChangeLog {
             "The other press on the AirPods jumps as far as you chose. Before, it was always 30 seconds.",
             "Settings has a part Sound, and Storage is now called Downloads.",
         ], fixed: [
+            "Every box you type in now has a frame, on the Mac, iPhone and iPad, by day and by night. Before, an empty one could not be seen on the Mac.",
             "A show added by its address takes its real name. Before, it kept the address as its name.",
         ]),
         ChangeEntry(version: "0.3", date: "31 Dec 2026", new: [

@@ -77,9 +77,8 @@ struct NoteEditor: View {
         if what == .title {
             VStack(alignment: .leading, spacing: 6) {
                 TextField("Title", text: $text, prompt: Text(appLine), axis: .vertical).lineLimit(1...3)
-                    .focused($typing).textFieldStyle(.plain).submitLabel(.done)
+                    .focused($typing).textFieldStyle(.seen).submitLabel(.done)
                     .onChange(of: text) { _, new in if new.contains("\n") { text = new.replacingOccurrences(of: "\n", with: ""); save() } }
-                    .padding(10).background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
                     .accessibilityIdentifier("title-field")
                 Text("Empty: the app’s own line is the title.").font(.subheadline).foregroundStyle(.secondary).padding(.horizontal, 6)
                 Spacer(minLength: 0)

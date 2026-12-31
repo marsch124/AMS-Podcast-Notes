@@ -38,8 +38,8 @@ private struct NameEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { TextField("The name", text: $fix.right, prompt: Text("Tove Halden")).focused($typing).autocorrectionDisabled().labelsHidden().accessibilityIdentifier("name-right") } header: { Text("Write it like this").textCase(nil) }
-                Section { TextField("What it hears", text: $fix.heard, prompt: Text("to veh holden")).autocorrectionDisabled().labelsHidden().accessibilityIdentifier("name-heard") } header: { Text("When it hears").textCase(nil) } footer: { Text("Leave it empty if you do not know: the iPhone then listens for the name.") }
+                Section { TextField("The name", text: $fix.right, prompt: Text("Tove Halden")).multilineTextAlignment(.leading).textFieldStyle(.seen).focused($typing).autocorrectionDisabled().labelsHidden().accessibilityIdentifier("name-right") } header: { Text("Write it like this").textCase(nil) }
+                Section { TextField("What it hears", text: $fix.heard, prompt: Text("to veh holden")).multilineTextAlignment(.leading).textFieldStyle(.seen).autocorrectionDisabled().labelsHidden().accessibilityIdentifier("name-heard") } header: { Text("When it hears").textCase(nil) } footer: { Text("Leave it empty if you do not know: the iPhone then listens for the name.") }
                 #if os(macOS)
                 if !isNew { RemoveButton(text: "Remove") { if store.removeName(fix.id) { dismiss() } } }
                 #endif

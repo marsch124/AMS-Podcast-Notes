@@ -3,3 +3,4 @@ AMS Podcast Notes 0.4 on the Mac.
 This version is about the player on the iPhone and iPad. On the Mac your notes work as before.
 
 Open the app: are all your notes there?
+Settings, Names it hears wrong, plus: can you see both boxes to type in?

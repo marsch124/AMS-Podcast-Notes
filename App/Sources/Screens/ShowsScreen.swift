@@ -293,7 +293,7 @@ struct AddShowSheet: View {
             Form {
                 Section {
                     HStack(spacing: 8) {
-                        TextField("Name of the show", text: $words).textFieldStyle(.plain).autocorrectionDisabled().submitLabel(.search)
+                        TextField("Name of the show", text: $words, prompt: Text("The Morning Desk")).labelsHidden().multilineTextAlignment(.leading).textFieldStyle(.seen).autocorrectionDisabled().submitLabel(.search)
                             .onSubmit { search() }.accessibilityIdentifier("add-name")
                         Button { search() } label: { Label("Search", systemImage: "magnifyingglass") }
                             .buttonStyle(SoftButton(colour: Theme.shows)).fixedSize().disabled(words.trimmed.isEmpty).accessibilityIdentifier("add-search")
@@ -307,7 +307,7 @@ struct AddShowSheet: View {
                     ForEach(found) { f in result(f) }
                 } header: { PartHeading(text: "Search by name", symbol: "magnifyingglass", colour: Theme.shows) }
                 Section {
-                    TextField("https://…", text: $address).textFieldStyle(.plain).addressPad().accessibilityIdentifier("add-address")
+                    TextField("Feed address", text: $address, prompt: Text(verbatim: "https://feeds.example.com/show")).labelsHidden().multilineTextAlignment(.leading).textFieldStyle(.seen).addressPad().accessibilityIdentifier("add-address")
                     if let addressLine { Text(addressLine).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("add-address-problem") }
                 } header: { PartHeading(text: "Or paste a feed address", symbol: "link", colour: Theme.shows) } footer: {
                     Text(chosen.isEmpty ? "Done adds what you chose." : "Done adds \(count(chosen.count, "show")).").accessibilityIdentifier("add-hint")

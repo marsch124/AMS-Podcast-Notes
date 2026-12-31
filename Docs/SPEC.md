@@ -78,6 +78,7 @@ Version 0.4. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Correct a word: one page with the whole text; "Put back the words as they were heard"; the names it can learn, each with a switch (off until he turns it on).
 - My own words, the title and a correction: typed text is also kept on this device until Save or Cancel, and offered again ("From last time, not saved yet") when the app ended in between. If the stored words changed meanwhile, both texts stay, the other device's first. If the note was removed meanwhile, the page stays open with "Copy my words".
 - A link to a note waits while he writes; the note opens when the page closes.
+- Every typed field stands in one framed box (`SeenBox`), seen when empty by day and night, with a name above it and an example inside.
 - Search: every word typed must be in a note (as under Rules), or in a show's name or author.
 - How it works: pictures of the real pages by day and night with invented data, made by `Tools/guide-pictures.py`; a tap opens one bigger.
 
