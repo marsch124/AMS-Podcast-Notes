@@ -48,6 +48,14 @@ enum Engine {
 
 /// Reads and writes a small file of this device's own, off the screen's thread when writing.
 enum LocalFile {
+    /// What a small file of this device's own holds. `outOfReach`: it is there but iOS does not hand it out (the
+    /// iPhone was switched on and never unlocked) — then nothing may be saved over it until it could be read.
+    enum Found<T> { case value(T), absent, outOfReach }
+    static func look<T: Decodable>(_ type: T.Type, _ url: URL) -> Found<T> {
+        guard let raw = try? Data(contentsOf: url) else { return FileManager.default.fileExists(atPath: url.path) ? .outOfReach : .absent }
+        // A file that opens but makes no sense holds nothing worth waiting for.
+        return (try? JSONDecoder().decode(T.self, from: raw)).map { .value($0) } ?? .absent
+    }
     static func read<T: Decodable>(_ type: T.Type, _ url: URL) -> T? {
         guard let raw = try? Data(contentsOf: url) else { return nil }
         return try? JSONDecoder().decode(T.self, from: raw)

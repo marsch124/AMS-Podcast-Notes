@@ -145,7 +145,7 @@ enum Words {
                             collect: @escaping @Sendable () async throws -> String) async throws -> String {
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
             gettingReady(language)
-            // The pack comes from Apple. It is waited for two minutes; after that the fetch goes on by itself
+            // The pack comes from Apple. It is waited for a few seconds; after that the fetch goes on by itself
             // and the note is tried again later.
             switch await Packs.shared.install(WordsLanguage.locale(language), request) {
             case .here: break
@@ -182,11 +182,13 @@ enum Words {
         enum Answer { case here, notYet, failed }
         private var state: [String: Answer] = [:]
 
-        func install(_ key: String, _ request: AssetInstallationRequest, wait seconds: Double = 120) async -> Answer {
-            if state[key] != .notYet {
-                state[key] = .notYet
-                Task { await self.finished(key, (try? await request.downloadAndInstall()) != nil) }
-            }
+        /// The first asker waits about ten seconds (a small pack is there by then). While a fetch is under way
+        /// every later asker hears "not yet" at once, so no note ever queues behind a pack.
+        func install(_ key: String, _ request: AssetInstallationRequest, wait seconds: Double = 10) async -> Answer {
+            if state[key] == .notYet { return .notYet }
+            if let done = state[key] { state[key] = nil; if done == .here { return .here } }
+            state[key] = .notYet
+            Task { await self.finished(key, (try? await request.downloadAndInstall()) != nil) }
             let until = Date().addingTimeInterval(seconds)
             while Date() < until {
                 if let s = state[key], s != .notYet { state[key] = nil; return s }

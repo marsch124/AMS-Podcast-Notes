@@ -17,10 +17,13 @@ public enum Loudness {
 
 /// Listens for the end of his spoken comment. Fed with the microphone's level many times a second, it says when
 /// to stop: about 2 s after he stopped speaking, after about 3 s when he says nothing, at most after 30 s.
-/// "Speaking" is measured against the noise around him: the quietest level of the last moments, which follows a
-/// drop at once and creeps up slowly. So a steady noise (wind, traffic, the car) never counts as a voice, however
-/// loud it is. The first 0.4 s (the microphone waking up) and dead readings (−90 dB and below) say nothing about
-/// the noise.
+///  • "Speaking" is measured against the noise around him: the quietest level of the last moments, which follows
+///    a drop at once and creeps up slowly. A steady noise (wind, traffic, the car) is never a voice, however loud.
+///  • A voice lasts: three loud readings in a row. One loud reading between quiet ones is a gust, not a word.
+///  • He may speak at once, before anything quiet was heard — then his own voice is taken for the noise at first.
+///    So the loudest level that lasted is remembered from the very start; when it later gets 10 dB quieter than
+///    that, a voice it was. In doubt the sound is kept, never thrown away.
+///  • The first 0.4 s (the microphone waking up) and dead readings (−90 dB and below) say nothing about the noise.
 public struct CommentListener: Equatable, Sendable {
     public enum Verdict: Equatable, Sendable {
         case carryOn
@@ -42,11 +45,17 @@ public struct CommentListener: Equatable, Sendable {
     public var dead = -90.0
     /// How fast the noise level may creep up, in dB a second.
     public var rise = 0.5
+    /// How many loud readings in a row make a voice.
+    public var inARow = 3
 
     public private(set) var elapsed = 0.0
     public private(set) var heard = false
     private var quietFor = 0.0
     private var floor: Double?
+    /// The last live readings, newest last (at most `inARow`).
+    private var last: [Double] = []
+    /// The loudest level that lasted `inARow` readings, from the very start.
+    private var loudest = -160.0
 
     public init() {}
 
@@ -55,14 +64,25 @@ public struct CommentListener: Equatable, Sendable {
         let level = level.isFinite ? min(0, max(-160, level)) : -160
         let seconds = max(0, seconds)
         elapsed += seconds
-        var isVoice = false
-        if level > dead, elapsed > settle {
-            if let f = floor {
-                isVoice = level >= faintest && level >= f + margin
-                floor = min(level, f + rise * seconds)
-            } else { floor = level }
-        }
-        if isVoice { heard = true; quietFor = 0 } else { quietFor += seconds }
+        var isVoice = false, isLoud = false
+        if level > dead {
+            last.append(level)
+            if last.count > inARow { last.removeFirst() }
+            // What the last readings all reached: a single loud one does not count.
+            let lasting = last.count >= inARow ? (last.min() ?? level) : -160
+            loudest = max(loudest, lasting)
+            if elapsed > settle {
+                if let f = floor {
+                    isVoice = lasting >= faintest && lasting >= f + margin
+                    isLoud = level >= faintest && level >= f + margin
+                    floor = min(level, f + rise * seconds)
+                } else { floor = level }
+                // He spoke before the noise was known, and now it is that much quieter: that was a voice.
+                if !heard, !isVoice, let f = floor, loudest >= faintest, f <= loudest - margin { heard = true; quietFor = 0 }
+            }
+        } else { last = [] }
+        // A loud reading that is not (yet) a voice does not count as quiet either: it may be his next word starting.
+        if isVoice { heard = true; quietFor = 0 } else if !isLoud { quietFor += seconds }
         if elapsed >= longest { return .stop(heard: heard) }
         if heard { return quietFor >= quietToStop ? .stop(heard: true) : .carryOn }
         return elapsed >= waitForFirstWord ? .stop(heard: false) : .carryOn
@@ -134,6 +154,45 @@ public enum DownloadCheck {
 
 /// What a note still needs, read from its state and the files that are there. Asked again at every start, so a
 /// note is finished whatever happened in between (the app closed, the iPhone off, the episode not loaded).
+/// The sound bit could not be made: what now? The rule is never to throw an episode's file away for a trouble
+/// that may pass by itself.
+public enum CutTrouble: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// The episode's file has no sound in it.
+        case noSound
+        /// The episode's file could not be read (it may be busy, or the iPhone locked: that passes).
+        case reading
+        /// The press was too close to the end, or the sound bit could not be written.
+        case tooShort, writing
+        /// The sound bit is cut, but could not be put into the iCloud folder.
+        case moving
+    }
+    public enum Answer: Equatable, Sendable {
+        /// Leave everything as it is and try again in a while.
+        case wait
+        /// The episode's file is broken: fetch it once more.
+        case fetchAgain
+        /// The note says that it failed, and waits for "Try again".
+        case fail
+    }
+    /// How often a file that could not be read is tried before it counts as broken.
+    public static let readTries = 3
+
+    /// `tries`: how often this note's cut has failed like this, this one included. `inUse`: the episode is in the
+    /// player right now — a file that plays is not broken, and is never taken away.
+    public static func answer(_ kind: Kind, tries: Int, inUse: Bool) -> Answer {
+        switch kind {
+        case .moving: return .wait
+        case .tooShort, .writing: return .fail
+        case .reading: return tries < readTries || inUse ? .wait : .fetchAgain
+        case .noSound: return inUse ? .wait : .fetchAgain
+        }
+    }
+    /// "Try again" on a note whose sound could not be cut out: the episode is fetched afresh, also when it was
+    /// fetched again once before.
+    public static func wantsFreshFile(_ state: Note.State) -> Bool { state == .failed(NoteWords.cutFailed) }
+}
+
 public enum NoteWork: Equatable, Sendable {
     /// Finished, or it says why not and waits for "Try again".
     case nothing

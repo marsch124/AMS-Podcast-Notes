@@ -61,6 +61,56 @@ final class EngineRulesTests: XCTestCase {
         XCTAssertEqual(feed(&over, -42, for: 2.5), .stop(heard: true))
     }
 
+    func testAShortCommentSpokenAtOnceIsKept() {
+        // "Good one." said right at the press, in a quiet room: his voice is the first thing the microphone hears.
+        for (from, to) in [(0.0, 0.5), (0.1, 0.9), (0.2, 1.2)] {
+            var l = CommentListener()
+            var t = 0.0, verdict = CommentListener.Verdict.carryOn
+            while verdict == .carryOn, t < 10 {
+                verdict = l.hear(level: t >= from - 0.001 && t < to - 0.001 ? -25 : -55, for: 0.1)
+                t += 0.1
+            }
+            XCTAssertEqual(verdict, .stop(heard: true), "spoken \(from)–\(to) s")
+            XCTAssertLessThan(l.elapsed, to + 2.6)
+        }
+    }
+
+    func testGustsAreNotAVoice() {
+        // Noise that swings 6 dB up and down around −30 from reading to reading: no three loud ones in a row.
+        var l = CommentListener()
+        var verdict = CommentListener.Verdict.carryOn, i = 0
+        while verdict == .carryOn, i < 100 { verdict = l.hear(level: i % 2 == 0 ? -24 : -36, for: 0.1); i += 1 }
+        XCTAssertEqual(verdict, .stop(heard: false))
+        XCTAssertEqual(l.elapsed, 3, accuracy: 0.11)
+        // One slammed door in a quiet room is no comment either.
+        var door = CommentListener()
+        _ = feed(&door, -55, for: 1)
+        XCTAssertEqual(door.hear(level: -12, for: 0.1), .carryOn)
+        XCTAssertEqual(feed(&door, -55, for: 5), .stop(heard: false))
+    }
+
+    func testAnEpisodeIsNotThrownAwayForAPassingTrouble() {
+        // The sound bit could not be put into iCloud: wait, however often.
+        XCTAssertEqual(CutTrouble.answer(.moving, tries: 1, inUse: false), .wait)
+        XCTAssertEqual(CutTrouble.answer(.moving, tries: 50, inUse: false), .wait)
+        // Could not be read: twice it may pass, the third time the file counts as broken.
+        XCTAssertEqual(CutTrouble.answer(.reading, tries: 1, inUse: false), .wait)
+        XCTAssertEqual(CutTrouble.answer(.reading, tries: 2, inUse: false), .wait)
+        XCTAssertEqual(CutTrouble.answer(.reading, tries: 3, inUse: false), .fetchAgain)
+        XCTAssertEqual(CutTrouble.answer(.noSound, tries: 1, inUse: false), .fetchAgain)
+        // A file that is playing is never taken away.
+        XCTAssertEqual(CutTrouble.answer(.reading, tries: 9, inUse: true), .wait)
+        XCTAssertEqual(CutTrouble.answer(.noSound, tries: 1, inUse: true), .wait)
+        XCTAssertEqual(CutTrouble.answer(.tooShort, tries: 1, inUse: false), .fail)
+        XCTAssertEqual(CutTrouble.answer(.writing, tries: 1, inUse: true), .fail)
+    }
+
+    func testTryAgainAfterAFailedCutFetchesAFreshFile() {
+        XCTAssertTrue(CutTrouble.wantsFreshFile(.failed(NoteWords.cutFailed)))
+        XCTAssertFalse(CutTrouble.wantsFreshFile(.failed(NoteWords.wordsFailed)))
+        XCTAssertFalse(CutTrouble.wantsFreshFile(.makingWords))
+    }
+
     func testCommentIsThirtySecondsAtMost() {
         var l = CommentListener()
         _ = feed(&l, -55, for: 0.6)

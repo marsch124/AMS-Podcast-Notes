@@ -27,14 +27,43 @@ final class NoteMaker {
 
     private let store: Store
     private let downloads: Downloads?
-    private static let mineKey = "notesMadeHere"
+    private nonisolated static var mineURL: URL { Engine.folder("Notes").appendingPathComponent("made here.json") }
+    /// True while the list of this iPhone's notes could not be read yet: it must not be saved (that would wipe it).
+    @ObservationIgnored private var mineOutOfReach = false
+    private func saveMine() { if !mineOutOfReach { LocalFile.write(Array(mine), to: NoteMaker.mineURL) } }
+    /// What each note's cut gave, while the cut file waits to be put into the iCloud folder.
+    @ObservationIgnored private var cutParts: [String: (from: Double, to: Double, length: Double)] = [:]
+    /// How often a note's cut could not read the episode.
+    @ObservationIgnored private var readTries: [String: Int] = [:]
     private nonisolated static var commentsFolder: URL { Engine.folder("Comments") }
     private nonisolated static var cuttingFolder: URL { Engine.folder("Cutting") }
     private nonisolated static var recordingFolder: URL { Engine.folder("Recording") }
 
     init(store: Store, downloads: Downloads? = nil) {
         self.store = store; self.downloads = downloads
-        mine = Set(UserDefaults.standard.stringArray(forKey: NoteMaker.mineKey) ?? [])
+        mine = []
+        if Engine.plays {
+            switch LocalFile.look([String].self, NoteMaker.mineURL) {
+            case .value(let known): mine = Set(known)
+            case .absent: break
+            case .outOfReach:
+                // The list is there but locked (a button woke the app on an iPhone not unlocked since it was
+                // switched on): nothing is written over it; it is read, and joined with the new presses, when it opens.
+                mineOutOfReach = true
+                Task { [weak self] in
+                    while let self, self.mineOutOfReach {
+                        try? await Task.sleep(for: .seconds(4))
+                        switch LocalFile.look([String].self, NoteMaker.mineURL) {
+                        case .outOfReach: continue
+                        case .value(let known): self.mineOutOfReach = false; self.mine.formUnion(known)
+                        case .absent: self.mineOutOfReach = false
+                        }
+                        self.saveMine()
+                        self.kick()
+                    }
+                }
+            }
+        }
         if Store.isSample { pending = store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.count }
         guard Engine.plays else { return }
         downloads?.onChange { [weak self] in self?.kick() }
@@ -57,6 +86,12 @@ final class NoteMaker {
         Task {
             let clipOnDisk = await Files.isHere(self.clipURL(noteID))
             guard let fresh = self.store.data.note(noteID), let state = NoteWork.again(state: fresh.state, clipOnDisk: clipOnDisk) else { return }
+            // The sound could not be cut out: his tap fetches the episode afresh, also when that was done once before.
+            if CutTrouble.wantsFreshFile(fresh.state) {
+                self.readTries[noteID] = nil
+                self.downloads?.mayFetchAgain(note.episodeID)
+                _ = self.downloads?.fetchAgainOnce(note.episodeID)
+            }
             if state != fresh.state, !self.store.fillNote(noteID, { $0.setWords(state: state) }) { return }
             self.adopt(noteID)
             self.fetchTried[note.episodeID] = nil
@@ -73,7 +108,7 @@ final class NoteMaker {
     /// A note was pressed on this iPhone: it is this iPhone's to finish.
     func adopt(_ noteID: String) {
         guard mine.insert(noteID).inserted else { return }
-        UserDefaults.standard.set(Array(mine), forKey: NoteMaker.mineKey)
+        saveMine()
         count()
     }
     /// Where his spoken comment for a note is recorded to (a name that is not yet "finished") …
@@ -103,6 +138,8 @@ final class NoteMaker {
             // First every sound bit is cut (quick, and then the sound is safe); the words, which take long, after.
             for words in [false, true] {
                 for note in notes {
+                    // A new press came while words were being made: its sound is cut first.
+                    if words, again { break }
                     if store.data.notes[note.id]?.isRemoved ?? true { if !words { forget(note.id) }; continue }
                     if await step(note.id, words: words) { waits = true }
                 }
@@ -150,9 +187,38 @@ final class NoteMaker {
                 guard let episode else { return true }
                 lines[id] = nil
                 let made = NoteMaker.cuttingFolder.appendingPathComponent(Note.clipName(id))
-                do {
-                    let part = try await ClipCutter.cut(episode, from: note.from, to: note.to, into: made)
-                    try await Files.moveIntoPlace(made, clip)
+                var trouble: CutTrouble.Kind?
+                    var cut = cutParts[id]
+                    if cut != nil, await !Files.isHere(made) { cut = nil }
+                    if cut == nil {
+                        do { cut = try await ClipCutter.cut(episode, from: note.from, to: note.to, into: made); cutParts[id] = cut }
+                        catch {
+                            switch error as? ClipCutter.Problem {
+                            case .tooShort?: trouble = .tooShort
+                            case .writing?: trouble = .writing
+                            case .noSound?: trouble = .noSound
+                            default: trouble = .reading
+                            }
+                        }
+                    }
+                    // The cut file is kept until it lies in the iCloud folder: a move that fails is tried again.
+                    if trouble == nil { do { try await Files.moveIntoPlace(made, clip) } catch { trouble = .moving } }
+                    if let trouble {
+                        if trouble == .reading { readTries[id, default: 0] += 1 }
+                        switch CutTrouble.answer(trouble, tries: readTries[id] ?? 1, inUse: downloads?.isPlayingNow(note.episodeID) ?? false) {
+                        case .wait: return true
+                        case .fetchAgain:
+                            // A file that cannot be opened is fetched once more before the note gives up.
+                            if downloads?.fetchAgainOnce(note.episodeID) == true { readTries[id] = nil; lines[id] = NoteWords.waitingForEpisode; return true }
+                            fallthrough
+                        case .fail:
+                            Files.remove(made); cutParts[id] = nil
+                            store.fillNote(id) { $0.setWords(state: .failed(NoteWords.cutFailed)) }
+                            return false
+                        }
+                    }
+                    guard let part = cut else { return true }
+                    cutParts[id] = nil; readTries[id] = nil
                     // He heard it from the internet; the loaded copy has another length (other adverts): say so.
                     let off = Clip.lengthsDiffer(streamed: note.streamedLength ?? 0, file: part.length)
                     guard store.fillNote(id, {
@@ -160,18 +226,6 @@ final class NoteMaker {
                         if off { $0.soundMayBeOff = true }
                         $0.setWords(state: .makingWords, clipFile: Note.clipName(id))
                     }) else { return false }
-                } catch {
-                    Files.remove(made)
-                    // A file that cannot be opened is fetched once more before the note gives up.
-                    let broken: Bool
-                    switch error as? ClipCutter.Problem {
-                    case .tooShort?, .writing?: broken = false
-                    default: broken = true
-                    }
-                    if broken, downloads?.fetchAgainOnce(note.episodeID) == true { lines[id] = NoteWords.waitingForEpisode; return true }
-                    store.fillNote(id) { $0.setWords(state: .failed(NoteWords.cutFailed)) }
-                    return false
-                }
             case .words:
                 if note.state != .makingWords || note.clipFile.isEmpty {
                     guard store.fillNote(id, { $0.setWords(state: .makingWords, clipFile: Note.clipName(id)) }) else { return false }
@@ -292,7 +346,8 @@ final class NoteMaker {
             Files.remove(NoteMaker.commentFinished(id))
             Files.remove(NoteMaker.cuttingFolder.appendingPathComponent(Note.clipName(id)))
         }
-        if mine.remove(id) != nil { UserDefaults.standard.set(Array(mine), forKey: NoteMaker.mineKey) }
+        cutParts[id] = nil; readTries[id] = nil
+        if mine.remove(id) != nil { saveMine() }
     }
 
     private func count() {

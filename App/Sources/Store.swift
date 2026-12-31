@@ -346,20 +346,7 @@ final class Store {
                 io.async { disk.clearConflicts(marks) }
             }
         }
-        // `Bring in.json`: each show once, then the file is renamed — only when this device may write.
-        if r.bringInUnreadable { let line = "“Bring in.json” could not be read. It stays where it is."; if bringInProblem != line { bringInProblem = line } }
-        else if bringInProblem != nil { bringInProblem = nil }
-        if let list = r.bringIn, sharedLoaded, fileState == .ready, !needsUpdate {
-            let added = data.bringIn(list)
-            if added > 0 { saveNow() }
-            if added == 0 || writeLocal() || isTestRun {
-                let disk = self.disk
-                io.async { disk.broughtIn() }
-                if added > 0 { say("Brought in \(added) \(added == 1 ? "show" : "shows")") }
-            }
-        }
-        if showsComing != r.bringInComing { showsComing = r.bringInComing }
-        if r.bringInComing { lookForShowsAgain() }
+        applyInbox(Disk.Inbox(list: r.bringIn, unreadable: r.bringInUnreadable, coming: r.bringInComing))
         if safetyCopies != r.copies { safetyCopies = r.copies }
         if cloudState != r.cloudState { cloudState = r.cloudState }
         if !firstLookDone {
@@ -389,14 +376,41 @@ final class Store {
     /// `Bring in.json` is on its way from iCloud: "Your shows are coming from iCloud".
     private(set) var showsComing = false
     private var showsLook: Task<Void, Never>?
-    /// While the list of shows is on its way, looks again every few seconds (iCloud does not always say when it landed).
+    private var showsComingSince: Date?
+    private var inBack = false
+
+    /// `Bring in.json`: each show once, then the file is renamed — only when this device may write.
+    private func applyInbox(_ r: Disk.Inbox) {
+        if r.unreadable { let line = "“Bring in.json” could not be read. It stays where it is."; if bringInProblem != line { bringInProblem = line } }
+        else if bringInProblem != nil { bringInProblem = nil }
+        if let list = r.list, sharedLoaded, fileState == .ready, !needsUpdate {
+            let added = data.bringIn(list)
+            if added > 0 { saveNow() }
+            if added == 0 || writeLocal() || isTestRun {
+                let disk = self.disk
+                io.async { disk.broughtIn() }
+                if added > 0 { say("Brought in \(added) \(added == 1 ? "show" : "shows")") }
+            }
+        }
+        if showsComing != r.coming { showsComing = r.coming }
+        if r.coming { if showsComingSince == nil { showsComingSince = Date() }; lookForShowsAgain() } else { showsComingSince = nil }
+    }
+    /// While the list of shows is on its way, looks for it again (iCloud does not always say when it landed):
+    /// every 5 seconds in the first minute, then every 45; not at all while the app is in the background. Only
+    /// that one small file is looked at — the shared file is not read again for it.
     private func lookForShowsAgain() {
-        guard showsLook == nil else { return }
+        guard showsLook == nil, !inBack else { return }
+        let slow = showsComingSince.map { Date().timeIntervalSince($0) > 60 } ?? false
         showsLook = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: slow ? 45_000_000_000 : 5_000_000_000)
             guard let self, !Task.isCancelled else { return }
             self.showsLook = nil
-            if self.showsComing { self.load() }
+            guard self.showsComing, !self.inBack else { return }
+            let disk = self.disk
+            self.io.async {
+                let found = disk.lookForInbox()
+                Task { @MainActor in self.applyInbox(found) }
+            }
         }
     }
     /// iCloud is on but has not said yet what exists in the app's folder: an empty list may only look empty.
@@ -810,6 +824,7 @@ final class Store {
 
     /// The app is in front again: listen for other devices' saves again, and look.
     func cameToFront() {
+        inBack = false
         let disk = self.disk
         io.async { disk.listen(true) }
         load()
@@ -817,6 +832,8 @@ final class Store {
     /// The app is in the background: stop listening. (Apple: an app must not keep listening to a file while it
     /// is not running — iCloud would wait for its answer.) What was to be written is written first.
     func wentToBack() {
+        inBack = true
+        showsLook?.cancel(); showsLook = nil
         let disk = self.disk
         io.async { disk.listen(false) }
         StartLog.shared.share()
@@ -997,19 +1014,39 @@ final class Disk: @unchecked Sendable {
         let conflicts = conflictCopies(p)
         var look = Look(place: p, found: found, offline: offline, conflicts: conflicts, copies: Copies.list(p.copiesURL),
                         cloudState: cloudState(p), listKnown: watcher?.cloudListIsKnown == true, times: times)
-        // The shows to bring in, put into the folder by hand.
-        let inbox = p.home.appendingPathComponent(BringIn.fileName)
-        if fm.fileExists(atPath: inbox.path) {
-            if Copies.isOnDevice(inbox), let raw = try? Data(contentsOf: inbox) {
-                if let list = BringIn.read(raw) { look.bringIn = list } else { look.bringInUnreadable = true }
-            } else { try? fm.startDownloadingUbiquitousItem(at: inbox); look.bringInComing = p.inCloud }
-        } else if p.inCloud, fm.fileExists(atPath: p.home.appendingPathComponent("." + BringIn.fileName + ".icloud").path) || watcher?.cloudHasInbox == true {
-            // iCloud lists it, this device has not got it yet: ask for it, and say that the shows are on their way.
-            try? fm.startDownloadingUbiquitousItem(at: inbox)
-            look.bringInComing = true
-        }
+        let box = inbox(p)
+        look.bringIn = box.list; look.bringInUnreadable = box.unreadable; look.bringInComing = box.coming
         times = []
         return look
+    }
+
+    /// What is known of `Bring in.json`.
+    struct Inbox { var list: [BringIn.Entry]?; var unreadable = false; var coming = false }
+    private var lastInboxAsk = Date.distantPast
+
+    /// Only `Bring in.json` (the shared file is left alone).
+    func lookForInbox() -> Inbox { inbox(resolve()) }
+
+    /// The shows to bring in, put into the folder by hand. iCloud is asked for the file at most every 10 seconds.
+    private func inbox(_ p: Place) -> Inbox {
+        let fm = FileManager.default
+        var out = Inbox()
+        let file = p.home.appendingPathComponent(BringIn.fileName)
+        func ask() {
+            guard Date().timeIntervalSince(lastInboxAsk) > 10 else { return }
+            lastInboxAsk = Date()
+            try? fm.startDownloadingUbiquitousItem(at: file)
+        }
+        if fm.fileExists(atPath: file.path) {
+            if Copies.isOnDevice(file), let raw = try? Data(contentsOf: file) {
+                if let list = BringIn.read(raw) { out.list = list } else { out.unreadable = true }
+            } else { ask(); out.coming = p.inCloud }
+        } else if p.inCloud, fm.fileExists(atPath: p.home.appendingPathComponent("." + BringIn.fileName + ".icloud").path) || watcher?.cloudHasInbox == true {
+            // iCloud lists it, this device has not got it yet: ask for it, and say that the shows are on their way.
+            ask()
+            out.coming = true
+        }
+        return out
     }
 
     private func standIn(_ p: Place) -> URL {

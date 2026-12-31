@@ -121,7 +121,9 @@ final class CommentRecorder {
         case refused }
 
     /// `.heard`: a voice was heard and the recording lies at `url`. Otherwise nothing is left there.
-    func record(to url: URL) async -> Result {
+    /// `patience`: how long the recorder may take to really run before that counts as a refusal (a headset
+    /// changing its kind of link needs a moment; a locked iPhone that says no should not hold the podcast long).
+    func record(to url: URL, patience: Double = 0.7) async -> Result {
         guard !stopAsked else { return .nothing }
         try? FileManager.default.removeItem(at: url)
         let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
@@ -137,7 +139,9 @@ final class CommentRecorder {
             waited += 0.1
             let now = r.currentTime
             // It said yes but nothing runs: iOS holds the microphone back (asked from a locked iPhone).
-            if !r.isRecording || (waited >= 0.7 && now < 0.05) { refused = listener.elapsed < 0.5; break }
+            if !r.isRecording || (waited >= patience && now < 0.05) { refused = last < 0.05; break }
+            // Not running yet: nothing to measure, and the three seconds for his first word have not begun.
+            guard now >= 0.05 else { continue }
             r.updateMeters()
             let verdict = listener.hear(level: Double(r.averagePower(forChannel: 0)), for: max(0.05, now - last))
             last = now

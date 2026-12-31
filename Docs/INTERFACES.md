@@ -106,3 +106,13 @@ The engine classes get the store in their `init` (`Player(store:downloads:noteMa
 ## Info.plist choices
 - Plain http: `NSAllowsArbitraryLoads` is on. A feed is fetched as a file, so the media-only exception would not let an http feed load; there is no narrower setting for "any host". The app asks https first (`Feed.addresses`).
 - `UIBackgroundModes: audio`, microphone and speech texts, URL scheme `amspodcastnotes`, `LSApplicationQueriesSchemes: amspara`, no app group. Mac sandbox: iCloud + network client only (no microphone).
+
+## Last fix round (ENGINE) — added, nothing renamed
+
+- Core `CommentListener.inARow` (3): a voice is three loud readings in a row; speech right at the press is found by the loudest lasting level.
+- Core `CutTrouble.answer(_:tries:inUse:)` and `CutTrouble.wantsFreshFile(_:)`: what to do when a sound bit cannot be made.
+- `Downloads.fetchAgainOnce(_:evenInUse:)` (new parameter, default false), `Downloads.mayFetchAgain(_:)`, `Downloads.isPlayingNow(_:)`.
+- `CommentRecorder.record(to:patience:)` (new parameter, default 0.7 s; the player gives 2.5 s when the app is in front).
+- `LocalFile.look(_:_:)` → `.value / .absent / .outOfReach`; a list that is out of reach is never saved over.
+- This iPhone's list of its own notes now lies in `Application Support/Notes/made here.json` (was a UserDefaults key).
+- `Disk.lookForInbox()` and `Disk.Inbox`: the light look for `Bring in.json` (5 s in the first minute, then 45 s, not in the background; iCloud asked at most every 10 s).

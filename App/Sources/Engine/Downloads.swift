@@ -44,16 +44,42 @@ final class Downloads {
         self.store = store
         if Store.isSample, !LaunchArg.has("-empty") { bytesUsed = 412_000_000 }
         guard Engine.plays else { return }
-        entries = LocalFile.read([String: Entry].self, indexURL) ?? [:]
-        for (id, e) in entries {
-            if e.here { states[id] = FileManager.default.fileExists(atPath: Downloads.folder.appendingPathComponent(e.file).path) ? .here : DownloadState.none }
-            else if let why = e.failed { states[id] = .failed(why) }
-            else { states[id] = .loading(0) }
+        switch LocalFile.look([String: Entry].self, indexURL) {
+        case .value(let known): takeIn(known)
+        case .absent: break
+        case .outOfReach:
+            // The list is there but locked (a button woke the app on an iPhone not unlocked since it was switched
+            // on): nothing is written over it, and it is read as soon as it opens.
+            listOutOfReach = true
+            Task { [weak self] in
+                while let self, self.listOutOfReach {
+                    try? await Task.sleep(for: .seconds(4))
+                    switch LocalFile.look([String: Entry].self, self.indexURL) {
+                    case .outOfReach: continue
+                    case .value(let known): self.listOutOfReach = false; self.takeIn(known); self.save(); self.changed(); self.takeUpTasks()
+                    case .absent: self.listOutOfReach = false; self.save(); self.takeUpTasks()
+                    }
+                }
+            }
         }
-        entries = entries.filter { states[$0.key] != DownloadState.none }
-        states = states.filter { $0.value != .none }
         start()
         measure()
+    }
+
+    /// True while the list of files could not be read yet: it must not be saved (that would wipe it).
+    @ObservationIgnored private var listOutOfReach = false
+
+    /// The list as it was written down; what happened since the start (in memory) stays.
+    private func takeIn(_ known: [String: Entry]) {
+        for (id, e) in known where entries[id] == nil {
+            if e.here {
+                guard FileManager.default.fileExists(atPath: Downloads.folder.appendingPathComponent(e.file).path) else { continue }
+                entries[id] = e; states[id] = .here
+            } else {
+                entries[id] = e
+                states[id] = e.failed.map { .failed($0) } ?? .loading(0)
+            }
+        }
     }
 
     // MARK: What the screens ask
@@ -138,8 +164,9 @@ final class Downloads {
 
     /// A file that is here but cannot be opened (cut short, or not sound at all): it goes and is fetched again —
     /// once. False when that was tried before: then the episode itself is the trouble.
-    func fetchAgainOnce(_ id: String) -> Bool {
-        guard Engine.plays, let e = entries[id], e.again != true else { return false }
+    /// Never a file that is in the player right now — unless the player itself asks (`evenInUse`).
+    func fetchAgainOnce(_ id: String, evenInUse: Bool = false) -> Bool {
+        guard Engine.plays, let e = entries[id], e.again != true, evenInUse || isInUse?(id) != true else { return false }
         tasks.removeValue(forKey: id)?.cancel()
         try? FileManager.default.removeItem(at: Downloads.folder.appendingPathComponent(e.file))
         try? FileManager.default.removeItem(at: Downloads.resumeFile(id))
@@ -151,6 +178,15 @@ final class Downloads {
         changed()
         return true
     }
+
+    /// "Try again" on a note whose sound could not be cut: the "once" starts afresh, so that a new file is fetched.
+    func mayFetchAgain(_ id: String) {
+        guard entries[id]?.again == true else { return }
+        entries[id]?.again = nil
+        save()
+    }
+    /// Is this episode in the player right now?
+    func isPlayingNow(_ id: String) -> Bool { isInUse?(id) == true }
 
     /// After a feed was read: the newest episodes he has not played come by themselves (Settings says how many).
     func fetchBySelf(show: Show, episodes: [FeedEpisode]) {
@@ -167,6 +203,7 @@ final class Downloads {
     /// Played files go after a day; so do the files of a show he removed. Never one that a note still needs
     /// or that is in the player.
     func tidy() {
+        guard !listOutOfReach else { return }
         guard Engine.plays else { return }
         let waiting = Set(store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.map(\.episodeID))
         for (id, e) in entries where e.here {
@@ -192,7 +229,10 @@ final class Downloads {
         config.httpMaximumConnectionsPerHost = 3
         self.courier = courier
         session = URLSession(configuration: config, delegate: courier, delegateQueue: nil)
-        // What was loading when the app closed is still loading: take the tasks up again.
+        takeUpTasks()
+    }
+    /// What was loading when the app closed is still loading: take the tasks up again.
+    private func takeUpTasks() {
         session?.getAllTasks { [weak self] all in
             let running = all.compactMap { $0 as? URLSessionDownloadTask }.filter { $0.state == .running || $0.state == .suspended }
             Task { @MainActor in self?.adopt(running) }
@@ -200,6 +240,8 @@ final class Downloads {
     }
 
     private func adopt(_ running: [URLSessionDownloadTask]) {
+        // Without the list nothing is known: no task is stopped and no file is tidied away until it is read.
+        guard !listOutOfReach else { return }
         for t in running where !tasks.values.contains(where: { $0 === t }) {
             guard let id = t.taskDescription, entries[id] != nil, states[id] != .here, tasks[id] == nil else { t.cancel(); continue }
             tasks[id] = t
@@ -252,7 +294,7 @@ final class Downloads {
         save(); measure()
         for l in listeners { l() }
     }
-    private func save() { LocalFile.write(entries, to: indexURL) }
+    private func save() { if !listOutOfReach { LocalFile.write(entries, to: indexURL) } }
     private func measure() {
         Task.detached(priority: .utility) { [weak self] in
             let keys: [URLResourceKey] = [.fileSizeKey]

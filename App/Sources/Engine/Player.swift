@@ -70,6 +70,7 @@ final class Player {
     @ObservationIgnored private var ended: (episode: PlayingEpisode, length: Double, at: Date, streamed: Bool)?
     @ObservationIgnored private var flowWatch: NSKeyValueObservation?
     @ObservationIgnored private var stallTurn = 0
+    @ObservationIgnored private var stalledSince: Date?
     /// iOS refused the microphone while the app was not on the screen: not tried again until it has been in front.
     @ObservationIgnored private var recordRefused = false
     #if os(iOS)
@@ -209,6 +210,7 @@ final class Player {
         isPlaying = false
         pausedAt = Date()
         stallTurn += 1
+        stalledSince = nil
         if problem == Player.waitingForInternet { problem = nil }
         if !isSeeking, startAt == nil, let t = engine?.currentTime().seconds, t.isFinite, loadedID == current?.id { position = t }
         savePosition()
@@ -220,7 +222,12 @@ final class Player {
         guard Engine.plays, let cur = current else { return }
         // During his comment: the comment ends here and the podcast carries on.
         if isListeningForComment { isPlaying = true; endComment(); return }
-        if loadedID != cur.id || engine?.currentItem == nil || engine?.currentItem?.status == .failed { load(); return }
+        if loadedID != cur.id || engine?.currentItem == nil || engine?.currentItem?.status == .failed {
+            // It stands at its end (it finished a while ago): play starts it from the beginning.
+            if duration > 0, position > duration - 5 { position = 0 }
+            load()
+            return
+        }
         start()
     }
 
@@ -233,8 +240,6 @@ final class Player {
 
     private func load() {
         guard let cur = current else { return }
-        // It stands at its end (it finished a while ago): from the start.
-        if duration > 0, position > duration - 5 { position = 0 }
         let item: AVPlayerItem
         if let file = downloads.localFile(for: cur.id) {
             // Exact times in the file, the same way the sound bit is cut out of it.
@@ -249,6 +254,7 @@ final class Player {
         let engine = self.engine ?? makeEngine()
         item.audioTimePitchAlgorithm = .timeDomain        // faster or slower, the voices keep their pitch
         watch(item)
+        stalledSince = nil
         engine.replaceCurrentItem(with: item)
         loadedID = cur.id
         startAt = position > 0 ? position : nil
@@ -299,9 +305,10 @@ final class Player {
         guard let engine, isPlaying, !isListeningForComment, loadedID != nil, loadedID == current?.id else { return }
         switch engine.timeControlStatus {
         case .waitingToPlayAtSpecifiedRate:
-            guard loadedIsStream, !switchToFile() else { return }
-            // Said only when it lasts: a second of filling up is normal.
+            guard loadedIsStream else { return }
+            // Nothing is done for three seconds: a moment of filling up is normal (every start and every jump has one).
             stallTurn += 1
+            stalledSince = stalledSince ?? Date()
             let mine = stallTurn
             Task {
                 try? await Task.sleep(for: .seconds(3))
@@ -310,6 +317,7 @@ final class Player {
             }
         case .playing:
             stallTurn += 1
+            stalledSince = nil
             if problem == Player.waitingForInternet { problem = nil }
         default: break
         }
@@ -319,7 +327,10 @@ final class Player {
     @discardableResult
     private func switchToFile() -> Bool {
         guard let cur = current, isPlaying, !isListeningForComment, loadedIsStream, loadedID == cur.id, downloads.localFile(for: cur.id) != nil else { return false }
-        guard engine?.timeControlStatus == .waitingToPlayAtSpecifiedRate || engine?.currentItem?.status == .failed else { return false }
+        // Only after a real stall of three seconds (or when the sound from the internet has given up).
+        let stalled = engine?.timeControlStatus == .waitingToPlayAtSpecifiedRate && (stalledSince.map { Date().timeIntervalSince($0) >= 2.9 } ?? false)
+        guard stalled || engine?.currentItem?.status == .failed else { return false }
+        stalledSince = nil
         if !isSeeking, startAt == nil, let t = engine?.currentTime().seconds, t.isFinite, t > 0 { position = t }
         if problem == Player.waitingForInternet { problem = nil }
         load()
@@ -376,7 +387,7 @@ final class Player {
         savePosition()
         endTails()
         // The file on the iPhone cannot be opened: it goes, is fetched once more, and meanwhile it plays from the internet.
-        if !loadedIsStream, let id = loadedID, id == current?.id, downloads.fetchAgainOnce(id) {
+        if !loadedIsStream, let id = loadedID, id == current?.id, downloads.fetchAgainOnce(id, evenInUse: true) {
             if was { load() } else { loadedID = nil }
             return
         }
@@ -550,7 +561,7 @@ final class Player {
 
         var result = CommentRecorder.Result.refused
         let making = NoteMaker.commentInTheMaking(noteID)
-        if await Sound.record() { result = await recorder.record(to: making) }
+        if await Sound.record() { result = await recorder.record(to: making, patience: inFront ? 2.5 : 0.7) }
         if result == .heard {
             // Whole: under its finished name in one step, where the note maker finds it (also after a restart).
             let done = NoteMaker.commentFinished(noteID)
