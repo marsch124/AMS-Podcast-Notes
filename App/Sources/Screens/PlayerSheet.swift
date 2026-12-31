@@ -58,17 +58,19 @@ struct PlayerSheet: View {
     private func playing(_ now: PlayingEpisode) -> some View {
         GeometryReader { geo in
             let widest = min(geo.size.width - 56, 460)
+            // The iPad's window has no safe edge at the foot: the last row needs its own air there.
+            let under: CGFloat = geo.safeAreaInsets.bottom > 0 ? 8 : 24
             ViewThatFits(in: .vertical) {
-                page(now, cover: min(widest, geo.size.height * 0.44))
-                page(now, cover: min(widest, geo.size.height * 0.3))
-                page(now, cover: 110)
-                ScrollView { page(now, cover: 110) }
+                page(now, cover: min(widest, geo.size.height * 0.44), under: under)
+                page(now, cover: min(widest, geo.size.height * 0.3), under: under)
+                page(now, cover: 110, under: under)
+                ScrollView { page(now, cover: 110, under: under) }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
     }
 
-    private func page(_ now: PlayingEpisode, cover: CGFloat) -> some View {
+    private func page(_ now: PlayingEpisode, cover: CGFloat, under: CGFloat) -> some View {
         VStack(spacing: 0) {
             StorageBanner().padding(.top, 24)
             Spacer(minLength: 24)
@@ -94,7 +96,7 @@ struct PlayerSheet: View {
             Spacer(minLength: 10)
             foot
         }
-        .padding(.horizontal, 28).padding(.bottom, 8).frame(maxWidth: 516)
+        .padding(.horizontal, 28).padding(.bottom, under).frame(maxWidth: 516)
     }
 
     /// One line under the main button: what the press did, else what the player waits for or could not do, else the other way to press.

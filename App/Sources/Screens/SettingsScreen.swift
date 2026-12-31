@@ -57,7 +57,7 @@ struct SettingsScreen: View {
                 case .limits: LimitsScreen()
                 }
             }
-            .toolbar { if isSheet { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.settings).accessibilityIdentifier("settings-done") } } }
+            .toolbar { if isSheet { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.listen).accessibilityIdentifier("settings-done") } } }
             .confirmationDialog("Remove all downloads?", isPresented: $asksRemoveDownloads, titleVisibility: .visible) {
                 Button("Remove all downloads") { removeDownloads() }.accessibilityIdentifier("settings-remove-downloads-yes")
                 Button("Cancel", role: .cancel) {}

@@ -108,7 +108,7 @@ struct ProblemLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm).accessibilityHidden(true)
-            Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text).foregroundStyle(.secondary).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }
         .font(.subheadline).accessibilityElement(children: .combine).accessibilityIdentifier(id)
     }

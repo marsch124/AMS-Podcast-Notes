@@ -24,34 +24,34 @@ public enum Guide {
             l("Say nothing and the podcast carries on by itself."),
             l("Settings, How to press, shows every way to do it."),
         ]),
-        Part(id: "small", title: "The small player", symbol: "play.rectangle.fill", paint: Paint.listen, picture: "small", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0), Mark(n: 3, x: 0, y: 0)], lines: [
+        Part(id: "small", title: "The small player", symbol: "play.rectangle.fill", paint: Paint.listen, picture: "small", marks: [Mark(n: 1, x: 36, y: 20), Mark(n: 2, x: 277, y: 20), Mark(n: 3, x: 338, y: 20)], lines: [
             n(1, "Tap the title to open the player."),
             n(2, "Play or pause."),
             n(3, "Keep the last half minute from any page."),
         ]),
-        Part(id: "player", title: "The player", symbol: "play.circle.fill", paint: Paint.listen, picture: "player", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0), Mark(n: 3, x: 0, y: 0)], lines: [
+        Part(id: "player", title: "The player", symbol: "play.circle.fill", paint: Paint.listen, picture: "player", marks: [Mark(n: 1, x: 14, y: 501), Mark(n: 2, x: 14, y: 628), Mark(n: 3, x: 14, y: 745)], lines: [
             n(1, "Drag the line to move; a gold bar shows where you kept a note."),
             n(2, "Keep is the main button."),
             n(3, "Speed, sleep timer and queue."),
             l("Pull the page down to close it; the podcast plays on."),
         ]),
-        Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0)], lines: [
+        Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 14, y: 97), Mark(n: 2, x: 16, y: 163)], lines: [
             n(1, "Notes stand under their episode, the newest first."),
             n(2, "A tap opens the note."),
             l("The words come a little after the press."),
         ]),
-        Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, picture: "note", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0), Mark(n: 3, x: 0, y: 0)], lines: [
+        Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, picture: "note", marks: [Mark(n: 1, x: 12, y: 160), Mark(n: 2, x: 12, y: 221), Mark(n: 3, x: 272, y: 28)], lines: [
             n(1, "One line sums the note up."),
             n(2, "Hear the bit again, copy it, send it to PARAGON, or open the episode."),
             n(3, "Share, and Remove behind the three dots."),
         ]),
-        Part(id: "shows", title: "Shows and episodes", symbol: "square.stack.fill", paint: Paint.shows, picture: "shows", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0)], lines: [
+        Part(id: "shows", title: "Shows and episodes", symbol: "square.stack.fill", paint: Paint.shows, picture: "shows", marks: [Mark(n: 1, x: 268, y: 28), Mark(n: 2, x: 16, y: 155)], lines: [
             n(1, "Press + to add a show by its name."),
             n(2, "Tap a show, then an episode, and it plays."),
             l("Swipe or hold an episode to put it in the queue."),
             l("New episodes download by themselves on Wi-Fi."),
         ]),
-        Part(id: "queue", title: "Queue", symbol: "list.bullet", paint: Paint.shows, picture: "queue", marks: [Mark(n: 1, x: 0, y: 0)], lines: [
+        Part(id: "queue", title: "Queue", symbol: "list.bullet", paint: Paint.shows, picture: "queue", marks: [Mark(n: 1, x: 384, y: 130)], lines: [
             n(1, "Hold the three lines and drag to change the order."),
             l("Tap an episode to play it now; swipe to take it out."),
         ]),

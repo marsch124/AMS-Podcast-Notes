@@ -138,7 +138,7 @@ struct GuideViewer: View {
                 }
             }
             .navigationTitle(part.title).inlineTitle()
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.settings).keyboardShortcut(.cancelAction).accessibilityIdentifier("guide-bigger-done") } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.listen).keyboardShortcut(.cancelAction).accessibilityIdentifier("guide-bigger-done") } }
         }
         .macSheet(width: part.id == "mac" ? 860 : 460, height: 700)
         .screenID("guide-bigger")
