@@ -44,7 +44,7 @@ struct PlayerSheet: View {
             .background { LinearGradient(colors: [tone.mix(with: .black, by: 0.18), tone.mix(with: .black, by: 0.62)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
             .environment(\.colorScheme, .dark)
             .task(id: player.current?.id) { await takeColour() }
-            .task(id: "\(player.current?.id ?? "") \(Int(player.duration)) \(player.current.map { downloads.state(of: $0.id) == .here } ?? false)") {
+            .task(id: "\(player.current?.id ?? "") \(TimeText.text(player.duration)) \(player.current.map { downloads.state(of: $0.id) == .here } ?? false)") {
                 if let now = player.current { await facts.look(now.episode, duration: player.duration) }
             }
             .sheet(isPresented: $showsEpisode) { EpisodeSheet().notSavedAlert().testLook() }

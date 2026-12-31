@@ -7,6 +7,8 @@ final class PlayerTests: XCTestCase {
     func testDamagedAndDoubled() {
         XCTAssertEqual(Chapters.tidy([Chapter(start: 0, title: "a"), Chapter(start: 1e300, title: "b"), Chapter(start: 9, title: "c")]).count, 2)
         XCTAssertFalse(TimeText.text(1e300).isEmpty)
+        XCTAssertEqual(Feed.seconds("1e300"), 0); XCTAssertEqual(Feed.seconds("inf"), 0); XCTAssertEqual(Feed.seconds("1:02:03"), 3723)
+        XCTAssertFalse(MobileDownloads.small.allows(bytes: 0, duration: 1e300))
         let feed = Feed.parse(Data("<rss><channel><title>T</title><item><title>E</title><enclosure url=\"https://a.example.com/v.mp4\" type=\"video/mp4\"/><enclosure url=\"https://a.example.com/s.mp3\" type=\"audio/mpeg\"/></item></channel></rss>".utf8))
         XCTAssertEqual(feed?.episodes.first?.key, "https://a.example.com/v.mp4"); XCTAssertEqual(feed?.episodes.first?.audio, "https://a.example.com/s.mp3")
     }

@@ -70,7 +70,9 @@ public enum Feed {
     public static func seconds(_ text: String) -> Double {
         let parts = text.trimmed.split(separator: ":", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
         guard !parts.isEmpty, parts.count <= 3, parts.allSatisfy({ $0 != nil && $0! >= 0 }) else { return 0 }
-        return parts.reduce(0) { $0 * 60 + ($1 ?? 0) }
+        let all = parts.reduce(0) { $0 * 60 + ($1 ?? 0) }
+        // Above a hundred hours it is a damaged number.
+        return all.isFinite && all < 360_000 ? all : 0
     }
     /// A feed's date ("Sat, 12 Dec 2026 06:00:00 +0100", also without the weekday or the seconds, or ISO).
     public static func date(_ text: String) -> Date? {

@@ -418,7 +418,7 @@ final class Player {
     private func readSound() {
         // The file went (removed, or fetched afresh): what was known of it goes too.
         if let map, map.id == current?.id, downloads.localFile(for: map.id) == nil { self.map = nil }
-        if let id = unreadable, downloads.localFile(for: id) == nil { unreadable = nil }
+        if let id = unreadable, id != current?.id || downloads.localFile(for: id) == nil { unreadable = nil }
         guard Engine.plays, let id = current?.id, loadedID == id, map?.id != id, mapWork?.id != id, unreadable != id, store.data.settings.skipSilence || store.data.settings.sameLoudness,
               let file = downloads.localFile(for: id) else { return }
         mapWork?.task.cancel()

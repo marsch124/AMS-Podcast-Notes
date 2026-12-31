@@ -51,7 +51,7 @@ public enum MobileDownloads: String, CaseIterable, Sendable {
         case .always: return true
         case .small:
             // Some feeds write a few bytes as a stand-in.
-            let size = bytes > 1000 ? bytes : isVideo ? 0 : Int(duration * 16_000)
+            let size = bytes > 1000 ? bytes : isVideo ? 0 : duration.isFinite ? Int(min(360_000, max(0, duration)) * 16_000) : 0
             return size > 0 && size <= MobileDownloads.smallBytes
         }
     }
