@@ -2,19 +2,278 @@ import Foundation
 import Observation
 import PodcastCore
 
-/// From a press to a finished note: cuts the sound bit, listens for the spoken comment, makes the words and the
-/// one-line summary, all on the device. 🚧 STUB (0.1 foundation): the engine lane fills it.
+/// From a press to a finished note: cuts the sound bit out of the episode, makes the words of the sound bit and
+/// of his spoken comment, and the one-line summary — all on the iPhone.
+///
+/// Nothing here remembers "where it was": what a note still needs is read from the note's state and the files
+/// that are there (`NoteWork.next`), at every start and whenever something changes. So a note is finished
+/// whatever happened in between — the app closed mid-save, the iPhone off, the episode not loaded yet.
+/// Only the device a note was pressed on works on it (`mine`); "Try again" on another iPhone takes it over.
 @MainActor @Observable
 final class NoteMaker {
     /// Notes that are still on their way (sound being cut, words being made).
     private(set) var pending = 0
 
+    /// What this iPhone is doing for a note right now, when that is more than the note itself can say.
+    private var lines: [String: String] = [:]
+    /// Asked by the player: are the seconds after this note's press still playing?
+    @ObservationIgnored var isTailPlaying: ((Note) -> Bool)?
+    @ObservationIgnored private var mine: Set<String>
+    @ObservationIgnored private var working = false
+    @ObservationIgnored private var again = false
+    @ObservationIgnored private var lookAgain: Task<Void, Never>?
+    /// When a failed fetch of an episode was last started again, so that it is not asked for in a loop.
+    @ObservationIgnored private var fetchTried: [String: Date] = [:]
+
     private let store: Store
-    init(store: Store) {
-        self.store = store
+    private let downloads: Downloads?
+    private static let mineKey = "notesMadeHere"
+    private nonisolated static var commentsFolder: URL { Engine.folder("Comments") }
+    private nonisolated static var cuttingFolder: URL { Engine.folder("Cutting") }
+    private nonisolated static var recordingFolder: URL { Engine.folder("Recording") }
+
+    init(store: Store, downloads: Downloads? = nil) {
+        self.store = store; self.downloads = downloads
+        mine = Set(UserDefaults.standard.stringArray(forKey: NoteMaker.mineKey) ?? [])
         if Store.isSample { pending = store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.count }
+        guard Engine.plays else { return }
+        downloads?.onChange { [weak self] in self?.kick() }
+        // What was left unfinished when the app closed.
+        Task { [weak self] in
+            await NoteMaker.sweep()
+            self?.kick()
+        }
     }
 
-    /// Tries a note again that failed or has sound only.
-    func retry(_ noteID: String) {}
+    // MARK: What the screens ask
+
+    /// Where a note stands, in plain words: what this iPhone is doing for it right now ("Words come when the
+    /// episode has loaded", "Getting the German words ready"), else the note's own `statusLine`. nil = ready.
+    func line(for note: Note) -> String? { lines[note.id] ?? note.statusLine }
+
+    /// Tries a note again that failed or has sound only (or that another iPhone never finished).
+    func retry(_ noteID: String) {
+        guard Engine.plays, let note = store.data.note(noteID) else { return }
+        Task {
+            let clipOnDisk = await Files.isHere(self.clipURL(noteID))
+            guard let fresh = self.store.data.note(noteID), let state = NoteWork.again(state: fresh.state, clipOnDisk: clipOnDisk) else { return }
+            if state != fresh.state, !self.store.fillNote(noteID, { $0.setWords(state: state) }) { return }
+            self.adopt(noteID)
+            self.fetchTried[note.episodeID] = nil
+            self.kick()
+        }
+    }
+
+    // MARK: What the player asks
+
+    /// A note was pressed on this iPhone: it is this iPhone's to finish.
+    func adopt(_ noteID: String) {
+        guard mine.insert(noteID).inserted else { return }
+        UserDefaults.standard.set(Array(mine), forKey: NoteMaker.mineKey)
+        count()
+    }
+    /// Where his spoken comment for a note is recorded to (a name that is not yet "finished") …
+    static func commentInTheMaking(_ noteID: String) -> URL { recordingFolder.appendingPathComponent(noteID + ".m4a") }
+    /// … and where it lies when it is whole, waiting for its words.
+    static func commentFinished(_ noteID: String) -> URL { commentsFolder.appendingPathComponent(noteID + ".m4a") }
+
+    /// Something changed (a press, a file arrived, the seconds after the press have played): look what can be done.
+    func kick() {
+        guard Engine.plays else { return }
+        if working { again = true; return }
+        working = true
+        Task { await self.run() }
+    }
+
+    // MARK: The work, one note at a time
+
+    private func clipURL(_ noteID: String) -> URL? { store.clipsFolder?.appendingPathComponent(Note.clipName(noteID)) }
+
+    private func run() async {
+        let hold = BackgroundHold("Finishing notes")
+        var waits = false
+        repeat {
+            again = false
+            waits = false
+            let notes = mine.compactMap { store.data.notes[$0] }.sorted { $0.pressedAt < $1.pressedAt }
+            for note in notes {
+                if note.isRemoved { forget(note.id); continue }
+                if await step(note.id) { waits = true }
+            }
+            if await comments() { waits = true }
+        } while again
+        working = false
+        count()
+        hold.end()
+        // Waiting for the iCloud folder, an episode or a better moment: look again in a while.
+        lookAgain?.cancel()
+        if waits {
+            lookAgain = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(self?.store.clipsFolder == nil ? 2 : 30))
+                if !Task.isCancelled { self?.kick() }
+            }
+        }
+    }
+
+    /// Does what one note needs now. True when it has to wait for something that no one will announce.
+    private func step(_ id: String) async -> Bool {
+        // At most: take the sound bit in, cut, make words.
+        for _ in 0..<4 {
+            guard let note = store.data.notes[id], !note.isRemoved else { return false }
+            guard let clip = clipURL(id) else { return true }
+            let clipOnDisk = await Files.isHere(clip)
+            let episode = downloads?.localFile(for: note.episodeID)
+            switch NoteWork.next(state: note.state, clipOnDisk: clipOnDisk, tailPlaying: isTailPlaying?(note) ?? false, episodeHere: episode != nil) {
+            case .nothing:
+                lines[id] = nil
+                if await !Files.exists(NoteMaker.commentFinished(id)) { forget(id, files: false) }
+                return false
+            case .waitForTail:
+                lines[id] = nil
+                return false            // the player says when they have played
+            case .waitForEpisode:
+                // On another device the sound bit may simply still be coming from iCloud.
+                if await Files.exists(clip) {
+                    lines[id] = "The sound is coming from iCloud"
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: clip)
+                    return true
+                }
+                return waitForEpisode(note)
+            case .cut:
+                guard let episode else { return true }
+                lines[id] = nil
+                let made = NoteMaker.cuttingFolder.appendingPathComponent(Note.clipName(id))
+                do {
+                    let part = try await ClipCutter.cut(episode, from: note.from, to: note.to, into: made)
+                    try await Files.moveIntoPlace(made, clip)
+                    guard store.fillNote(id, { $0.from = part.from; $0.to = part.to; $0.setWords(state: .makingWords, clipFile: Note.clipName(id)) }) else { return false }
+                } catch {
+                    Files.remove(made)
+                    store.fillNote(id) { $0.setWords(state: .failed(NoteWords.cutFailed)) }
+                    return false
+                }
+            case .words:
+                if note.state != .makingWords || note.clipFile.isEmpty {
+                    guard store.fillNote(id, { $0.setWords(state: .makingWords, clipFile: Note.clipName(id)) }) else { return false }
+                }
+                await makeWords(note, clip: clip)
+                return false
+            }
+        }
+        return false
+    }
+
+    private func waitForEpisode(_ note: Note) -> Bool {
+        let id = note.id, episodeID = note.episodeID
+        guard let downloads else { return false }
+        func ask() -> Bool {
+            guard let audio = store.data.episodes[episodeID]?.audio, !audio.trimmed.isEmpty else {
+                // Nothing knows where the episode's sound is any more.
+                if store.hasReadSharedFile {
+                    lines[id] = nil
+                    store.fillNote(id) { $0.setWords(state: .failed("The episode is not on this iPhone, so its sound could not be kept. Play the episode again, then tap Try again.")) }
+                }
+                return false
+            }
+            fetchTried[episodeID] = Date()
+            downloads.fetch(id: episodeID, audio: audio, auto: false)
+            return true
+        }
+        switch downloads.state(of: episodeID) {
+        case .loading:
+            lines[id] = NoteWords.waitingForEpisode
+        case .none, .here:
+            guard ask() else { return false }
+            lines[id] = NoteWords.waitingForEpisode
+        case .failed(let why):
+            // Tried again every ten minutes, not in a loop.
+            if fetchTried[episodeID].map({ Date().timeIntervalSince($0) > 600 }) ?? true { guard ask() else { return false } }
+            lines[id] = why == Feeds.noInternet ? "No internet. \(NoteWords.waitingForEpisode)." : NoteWords.waitingForEpisode
+        }
+        return true
+    }
+
+    private func makeWords(_ note: Note, clip: URL) async {
+        let id = note.id
+        #if os(iOS)
+        let show = store.data.show(note.showID)?.language ?? ""
+        let languages = WordsLanguage.candidates(show: note.language.isEmpty ? show : note.language, preferred: Locale.preferredLanguages)
+        let outcome = await Words.make(from: clip, languages: languages) { [weak self] language in
+            Task { @MainActor in self?.lines[id] = WordsLanguage.gettingReady(language) }
+        }
+        lines[id] = nil
+        switch outcome {
+        case .words(let text, let language):
+            if text.isEmpty { store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.nothingHeard), language: language) }; return }
+            // The words are safe first; the summary may take a moment.
+            let summary = await Summariser.line(for: text, language: language)
+            store.fillNote(id) { $0.setWords(state: .ready, words: text, summary: summary, language: language) }
+        case .cannot(let language):
+            store.fillNote(id) { $0.setWords(state: .soundOnly(WordsLanguage.cannot(language, device: Device.word))) }
+        case .speechOff:
+            store.fillNote(id) { $0.setWords(state: .soundOnly(NoteWords.speechOff)) }
+        case .failed:
+            store.fillNote(id) { $0.setWords(state: .failed(NoteWords.wordsFailed)) }
+        }
+        #else
+        lines[id] = nil
+        #endif
+    }
+
+    /// His spoken comments that are recorded but have no words yet. True when one has to wait.
+    private func comments() async -> Bool {
+        #if os(iOS)
+        let folder = NoteMaker.commentsFolder
+        let files = await Task.detached { ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "m4a" } }.value
+        var waits = false
+        for file in files {
+            let id = file.deletingPathExtension().lastPathComponent
+            guard let note = store.data.notes[id] else {
+                // The notes are not read yet — or the note is gone for good.
+                if store.hasReadSharedFile { Files.remove(file) } else { waits = true }
+                continue
+            }
+            if note.isRemoved { Files.remove(file); continue }
+            guard let folder = store.clipsFolder else { waits = true; continue }
+            let outcome = await Words.make(from: file, languages: WordsLanguage.candidates(show: "", preferred: Locale.preferredLanguages)) { _ in }
+            var text = NoteWords.commentAsSound
+            if case .words(let said, _) = outcome {
+                // A voice was heard but no word in it: nothing to keep.
+                if said.isEmpty { Files.remove(file); continue }
+                text = said
+            }
+            guard store.fillNote(id, { $0.setWords(state: $0.state, comment: text) }) else { continue }
+            // The sound of the comment is kept beside the note's sound bit, for every device.
+            do { try await Files.moveIntoPlace(file, folder.appendingPathComponent(NoteWords.commentName(id))) } catch { waits = true }
+        }
+        return waits
+        #else
+        return false
+        #endif
+    }
+
+    /// The note is finished (or removed): this iPhone has nothing more to do for it.
+    private func forget(_ id: String, files: Bool = true) {
+        lines[id] = nil
+        if files {
+            Files.remove(NoteMaker.commentFinished(id))
+            Files.remove(NoteMaker.cuttingFolder.appendingPathComponent(Note.clipName(id)))
+        }
+        if mine.remove(id) != nil { UserDefaults.standard.set(Array(mine), forKey: NoteMaker.mineKey) }
+    }
+
+    private func count() {
+        let n = mine.compactMap { store.data.notes[$0] }.filter { !$0.isRemoved && ($0.state == .waitingForSound || $0.state == .makingWords) }.count
+        if pending != n { pending = n }
+    }
+
+    /// Half-written files from a start that was cut short: a comment that was still being recorded, a sound bit
+    /// that was still being cut. (A whole comment and every finished sound bit are untouched.)
+    private nonisolated static func sweep() async {
+        await Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            for f in (try? fm.contentsOfDirectory(at: recordingFolder, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: f) }
+            for f in (try? fm.contentsOfDirectory(at: cuttingFolder, includingPropertiesForKeys: nil)) ?? [] { try? fm.removeItem(at: f) }
+        }.value
+    }
 }

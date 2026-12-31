@@ -5,6 +5,10 @@ import PodcastCore
 @main
 struct PodcastNotesApp: App {
     @State private var parts = AppParts()
+    #if os(iOS)
+    // ENGINE: tells iOS when episodes that finished loading in the background are taken in.
+    @UIApplicationDelegateAdaptor(EngineAppDelegate.self) private var engineDelegate
+    #endif
 
     var body: some Scene {
         #if os(macOS)
@@ -35,11 +39,12 @@ final class AppParts {
     init() {
         store = Store()
         desk = Desk()
-        feeds = Feeds(store: store)
+        // ENGINE: the feeds fetch new episodes, the note maker waits for episodes, a sound bit pauses the podcast.
         downloads = Downloads(store: store)
-        noteMaker = NoteMaker(store: store)
+        feeds = Feeds(store: store, downloads: downloads)
+        noteMaker = NoteMaker(store: store, downloads: downloads)
         clips = Clips(store: store)
-        player = Player(store: store, downloads: downloads, noteMaker: noteMaker)
+        player = Player(store: store, downloads: downloads, noteMaker: noteMaker, clips: clips)
         // The Lock Screen button, Siri and the Action button come in through here (Shared/KeepIntent.swift).
         let player = self.player
         KeepDoor.keep = { player.keep(from: .intent); return player.lastKeepMessage ?? "" }
