@@ -116,3 +116,13 @@ The engine classes get the store in their `init` (`Player(store:downloads:noteMa
 - `LocalFile.look(_:_:)` → `.value / .absent / .outOfReach`; a list that is out of reach is never saved over.
 - This iPhone's list of its own notes now lies in `Application Support/Notes/made here.json` (was a UserDefaults key).
 - `Disk.lookForInbox()` and `Disk.Inbox`: the light look for `Bring in.json` (5 s in the first minute, then 45 s, not in the background; iCloud asked at most every 10 s).
+
+## 0.3: the press and the words
+
+- Core: `TimedWord`, `Sentences` (range, paragraphs), `Align`, `FeedTranscript`, `NameFix`, `Names`. `Note` gained `clipFrom`, `clipTo`, `wordTimes`, `fromShow`, `title`, `fixedWords`; the file is format 2 and an app of 0.2 can still read it. A note without `wordTimes` shows its words as plain text.
+- `Press.kind` tells a new press from an echo and from "further back"; `Press.keeps` applies the setting for double or triple press.
+- `NoteMaker.makeAgain(_:)` starts the words again; `giveUp` puts a finished note back as it was. A sound file that is only in iCloud is waited for and never cut a second time.
+- `Clips.play(at:)` starts a note's sound at a word; `Clips.time` drives the lit word.
+- `Player.practice`: while it is set, presses go to the practice page and keep nothing. `Practice` ends by itself after two minutes without a press.
+- `Store.teach`, `removeName`, `setTitle`, `setFixedWords` are the only writers of names, titles and corrected words.
+- `NoteWriting(id:what:)` opens `NoteEditor` for own words, title or corrected words.
