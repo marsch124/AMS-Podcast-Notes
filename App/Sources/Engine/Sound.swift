@@ -118,7 +118,10 @@ final class CommentRecorder {
     /// A press, the pause button, a phone call: the comment ends here.
     func stop() { stopAsked = true }
     /// Before a new comment: an old "stop" does not count any more.
-    func ready() { stopAsked = false; hasHeard = false }
+    func ready() { stopAsked = false; hasHeard = false; deafUntil = .distantPast }
+    /// The iPhone buzzes: for a moment what the microphone hears is not his voice.
+    func ignoreBuzz() { deafUntil = Date().addingTimeInterval(0.6) }
+    private var deafUntil = Date.distantPast
 
     enum Result { case heard, nothing
         /// iOS did not let the microphone start (the iPhone is locked, or another app holds it).
@@ -147,7 +150,7 @@ final class CommentRecorder {
             // Not running yet: nothing to measure, and the three seconds for his first word have not begun.
             guard now >= 0.05 else { continue }
             r.updateMeters()
-            let verdict = listener.hear(level: Double(r.averagePower(forChannel: 0)), for: max(0.05, now - last))
+            let verdict = listener.hear(level: Date() < deafUntil ? -100 : Double(r.averagePower(forChannel: 0)), for: max(0.05, now - last))
             last = now
             hasHeard = listener.heard
             if verdict != .carryOn { break }

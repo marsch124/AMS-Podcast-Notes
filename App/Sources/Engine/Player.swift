@@ -561,6 +561,7 @@ final class Player {
     /// A short buzz: the note is kept. With the iPhone in the pocket only the older kind of buzz is felt.
     private func buzz() {
         guard store.data.settings.buzz else { return }
+        recorder.ignoreBuzz()
         if Engine.isInFront { UINotificationFeedbackGenerator().notificationOccurred(.success) } else { AudioServicesPlaySystemSound(kSystemSoundID_Vibrate) }
     }
     #endif

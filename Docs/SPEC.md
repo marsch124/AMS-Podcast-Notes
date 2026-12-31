@@ -72,4 +72,4 @@ Version 0.3. The marks and colours: "Signs in this app" in How it works (`Guide.
 - No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
 
 ## Start words for pictures and tests (all need `-sample`; on the Mac joined, `-note:first`)
-`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed` · `-look light|dark` · `-empty`.
+`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed` · `-look light|dark` · `-empty`.

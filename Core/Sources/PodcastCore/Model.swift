@@ -298,7 +298,7 @@ public struct Note: Record, Sendable {
         let fits = clipFrom != nil && clipTo != nil
         guard !heard.isEmpty, let r = fits ? Sentences.range(heard, from: from - begin, to: to - begin, atStart: begin < 0.5) : 0...(heard.count - 1) else { return false }
         // An engine that gave no times: the words cannot be fitted, so the note is all of the file, and no word can be tapped.
-        guard heard.count < 4 || heard[heard.count - 1].start - heard[0].start > Double(heard.count) * 0.05 else {
+        guard heard.count < 2 || heard[heard.count - 1].start - heard[0].start > Double(heard.count) * 0.05 else {
             if fits { from = begin; to = end }
             setWords(state: .makingWords, words: heard.map(\.text).joined(separator: " "), language: language, now: now)
             wordTimes = ""; self.fromShow = fromShow

@@ -55,8 +55,17 @@ public struct NameFix: Record, Sendable {
         }.joined(separator: "\n")
     }
 
-    /// What a correction can teach: a word or two that became a name: a capital letter that is not only there because
-    /// a sentence begins. At most three.
+    private static let common = Set("""
+        a an the he she it we you they i im its his her our my your their this that these those there here then than when where what who why how
+        and but or so if in on at to of for from with by as is are was were be been do does did has have had not no yes well now just also because
+        all some one two every after before while maybe
+        han hon den det de vi ni jag du en ett och men eller så om i på till av för från med som är var har hade inte nej ja nu bara också där här när vad vem
+        varför hur alla några man sen sedan efter innan
+        er sie es wir ihr ich du der die das ein eine und aber oder so wenn in an auf zu von für mit als ist sind war waren hat haben nicht nein ja jetzt nur
+        auch da hier dann wann wo was wer warum wie alle einige man nach vor
+        """.split(whereSeparator: \.isWhitespace).map { Align.key(String($0)) })
+    /// What a correction can teach: a word or two that became a name: a capital letter, and not one of
+    /// the everyday words that only have one because a sentence begins. At most three.
     public static func learned(from old: String, to new: String) -> [NameFix] {
         let a = parts(old), b = parts(new), pairs = Align.pairs(a.map(Align.key), b.map(Align.key)) + [(a.count, b.count)]
         var out: [NameFix] = [], i = 0, j = 0
@@ -68,7 +77,7 @@ public struct NameFix: Record, Sendable {
             i = p.a + 1; j = p.b + 1
             guard (1...3).contains(x.count), (1...3).contains(y.count) else { continue }
             let heard = bare(x), right = bare(y)
-            guard heard.count >= 3, right.count >= 2, y.dropFirst(begins ? 1 : 0).contains(where: { $0.first { $0.isLetter }?.isUppercase == true && $0.filter(\.isLetter).count >= 3 }), Align.key(heard) != Align.key(right) else { continue }
+            guard heard.count >= 2, right.count >= 2, y.enumerated().contains(where: { k, w in w.first { $0.isLetter }?.isUppercase == true && Align.key(w).count >= 2 && !(k == 0 && begins && common.contains(Align.key(w))) }), Align.key(heard) != Align.key(right) else { continue }
             if !out.contains(where: { Align.key($0.heard) == Align.key(heard) }) { out.append(NameFix(heard: heard, right: right)) }
             if out.count == 3 { break }
         }

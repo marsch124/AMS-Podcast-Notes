@@ -87,9 +87,9 @@ public enum Sentences {
         // Where he pressed there may be silence: then the first word after it.
         let wordAtFrom = words.lastIndex { $0.start <= from + 0.3 && $0.end > from - 0.3 } ?? words.firstIndex { $0.start >= from } ?? last
         let lo = starts.last { words[$0].start <= from + 0.3 } ?? wordAtFrom
-        // A little generous, so that a note fitted once fits the same way again.
-        let wordAtTo = words.firstIndex { $0.end >= to - 0.45 } ?? last
-        let hi = (endings + (atEnd ? [last] : [])).first { words[$0].end >= to - 0.45 } ?? wordAtTo
+        // A hair more than what `setHeard` adds at the end, so that a note fitted once fits the same way again.
+        let wordAtTo = words.firstIndex { $0.end >= to - 0.31 } ?? last
+        let hi = (endings + (atEnd ? [last] : [])).first { words[$0].end >= to - 0.31 } ?? wordAtTo
         return lo <= hi ? lo...hi : lo...lo
     }
 

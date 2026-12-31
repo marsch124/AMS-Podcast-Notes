@@ -65,7 +65,11 @@ struct NoteEditor: View {
         .presentationDetents(what == .title ? [.height(210), .medium] : [.medium, .large])
         #endif
         .interactiveDismissDisabled(text != before)
-        .onAppear { typing = true }
+        .onAppear {
+            typing = true
+            // For a picture: a corrected name.
+            if Store.isSample, LaunchArg.has("-teach") { text = text.replacingOccurrences(of: "Quiet Kiln", with: "Quiet Ylva") }
+        }
         .screenID("words-screen")
     }
 

@@ -91,6 +91,12 @@ final class WordsTests: XCTestCase {
         // An iPhone still on 0.2 took the words and dropped what belongs to them: it comes back.
         var stripped = first; stripped.clipFrom = nil; stripped.clipTo = nil; stripped.wordTimes = ""; stripped.from = 103; stripped.to = 105; stripped.setOwnWords("typed", now: t0.addingTimeInterval(50))
         for m in [mergeRecord(stripped, first), mergeRecord(first, stripped)] { XCTAssertEqual(m.ownWords, "typed"); XCTAssertEqual(m.clipFrom, 100); XCTAssertNotNil(m.timedWords); XCTAssertEqual(m.from, first.from) }
+        // A very short last sentence stays, however often it is fitted.
+        let yeah = said("It was so. Then one and two. Yeah. More came after that.")
+        var y = Note(showID: "s", showTitle: "T", episodeKey: "e", episodeTitle: "E", from: 101.5, to: 103.15, now: t0); y.clipFrom = 100; y.clipTo = 114
+        for _ in 0..<3 { y.setHeard(yeah, language: "en"); XCTAssertEqual(y.words, "Then one and two. Yeah.") }
+        var two = Note(showID: "s", showTitle: "T", episodeKey: "e", episodeTitle: "E", from: 115, to: 160, now: t0); two.clipFrom = 100; two.clipTo = 175
+        two.setHeard(["Yes.", "Buy", "milk."].map { TimedWord($0, 0, 0) }, language: "sv"); XCTAssertEqual(two.words, "Yes. Buy milk.")
         // Nothing heard: nothing changes.
         XCTAssertFalse(n.setHeard([], language: "en")); XCTAssertEqual(n.words, first.words)
         // A note from before 0.3 keeps all its words: its file holds no more than the note.
@@ -136,6 +142,7 @@ final class WordsTests: XCTestCase {
         XCTAssertEqual(l.map(\.heard), ["holden", "to veh"]); XCTAssertEqual(l.map(\.right), ["Halden", "Tove"])
         XCTAssertTrue(NameFix.learned(from: "all the same", to: "all the same").isEmpty)
         XCTAssertTrue(NameFix.learned(from: "So it was. they went where he stood.", to: "So it was. She went. There he stood.").isEmpty)
+        XCTAssertEqual(NameFix.learned(from: "Holden wrote it with bow.", to: "Halden wrote it with Bo.").map(\.right), ["Halden", "Bo"])
         var s = Note(showID: "s", showTitle: "T", episodeKey: "e", episodeTitle: "E", from: 0, to: 9, state: .ready, words: "Then holden wrote it.", summary: "What holden wrote.")
         s.setFixedWords("Then Halden wrote it."); XCTAssertEqual(s.firstLine, "What Halden wrote."); s.setFixedWords(""); XCTAssertEqual(s.firstLine, "What holden wrote.")
         // In the library: the same hearing taught again changes the one that is there; removing holds on both devices.
