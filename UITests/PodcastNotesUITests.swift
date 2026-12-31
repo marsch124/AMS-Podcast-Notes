@@ -24,4 +24,38 @@ final class PodcastNotesUITests: XCTestCase {
         }
         #endif
     }
+
+    /// The main path on invented data: open a note and play its sound bit again; then Shows and a show's page.
+    func testNoteAndShow() {
+        let app = launch()
+        XCTAssertTrue(el(app, "tab-notes").waitForExistence(timeout: 30))
+        el(app, "tab-notes").tap()
+        XCTAssertTrue(el(app, "notes-search").waitForExistence(timeout: 10))
+        let row = el(app, "note-note_sample1")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(el(app, "note-heading").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "note-words").exists)
+        let play = el(app, "note-play")
+        XCTAssertTrue(play.exists)
+        XCTAssertEqual(play.label, "Play this bit again")
+        play.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'note-play' AND label == 'Stop'")).firstMatch.waitForExistence(timeout: 5))
+        el(app, "note-play").tap()
+        XCTAssertTrue(el(app, "note-own-edit").exists)
+        XCTAssertTrue(el(app, "note-copy").exists)
+        #if !os(macOS)
+        // The Mac has no Shows: listening is on the iPhone.
+        el(app, "tab-shows").tap()
+        XCTAssertTrue(el(app, "shows-screen").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "shows-add").exists)
+        let show = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'show-show_'")).firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        XCTAssertTrue(el(app, "show-page").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "show-settings").exists)
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'episode-'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "mini-player").exists)
+        #endif
+    }
 }

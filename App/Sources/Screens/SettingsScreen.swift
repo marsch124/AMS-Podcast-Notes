@@ -1,21 +1,37 @@
 import SwiftUI
 import PodcastCore
 
-/// Settings: iCloud and safety copies, How it works, What's new, the version.
-/// 🚧 SHELL (0.1 foundation): the screens lane adds what he can set (seconds before and after, "Kept" voice,
-/// spoken comment, downloads per show, storage used) above the iCloud group.
+/// Settings: what a press keeps, the player, the room the downloads take, how to press, what the app can and
+/// cannot do, iCloud and the safety copies, How it works, What's new, the version.
+/// A change here counts at once (as in the iPhone's own Settings); on the iPhone the page closes with Done.
 struct SettingsScreen: View {
     var isSheet = false
     @Environment(Store.self) private var store
+    @Environment(Player.self) private var player
+    @Environment(Feeds.self) private var feeds
+    @Environment(Downloads.self) private var downloads
     @Environment(\.dismiss) private var dismiss
-    enum Page: Hashable { case copies, guide, news }
+    enum Page: Hashable { case copies, guide, news, press, limits }
     @State private var path: [Page] = {
-        switch LaunchArg.value("-page") { case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; default: [] }
+        switch LaunchArg.value("-page") {
+        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]
+        default: []
+        }
     }()
+    @State private var asksRemoveDownloads = false
 
     var body: some View {
         NavigationStack(path: $path) {
             Form {
+                #if os(iOS)
+                keep
+                playerPart
+                storage
+                #endif
+                Section {
+                    NavigationLink(value: Page.press) { SettingsRow(symbol: "hand.tap.fill", colour: Theme.settings, title: "How to press", detail: "Every way to keep a note") }.accessibilityIdentifier("settings-press")
+                    NavigationLink(value: Page.limits) { SettingsRow(symbol: "checklist", colour: Theme.settings, title: "What this app can and cannot do", detail: nil) }.accessibilityIdentifier("settings-limits")
+                } header: { PartHeading(text: "Good to know", symbol: "lightbulb.fill", colour: Theme.settings) }
                 Section {
                     SettingsRow(symbol: "icloud.fill", colour: Theme.settings, title: store.cloudLine, detail: store.lastSynced.map { "Last read \($0.formatted(date: .omitted, time: .shortened))" })
                         .accessibilityIdentifier("settings-cloud")
@@ -33,11 +49,145 @@ struct SettingsScreen: View {
             }
             .formStyle(.grouped).navigationTitle("Settings").inlineTitle()
             .navigationDestination(for: Page.self) { p in
-                switch p { case .copies: SafetyCopiesScreen(); case .guide: GuideView(); case .news: WhatsNewView() }
+                switch p {
+                case .copies: SafetyCopiesScreen()
+                case .guide: GuideView()
+                case .news: WhatsNewView()
+                case .press: HowToPressScreen()
+                case .limits: LimitsScreen()
+                }
             }
             .toolbar { if isSheet { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.mainButton(Theme.settings).accessibilityIdentifier("settings-done") } } }
+            .confirmationDialog("Remove all downloads?", isPresented: $asksRemoveDownloads, titleVisibility: .visible) {
+                Button("Remove all downloads") { removeDownloads() }.accessibilityIdentifier("settings-remove-downloads-yes")
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("The episodes stay in your shows and can be loaded again. Your notes and their sound bits stay.") }
         }
         .screenID("settings-screen")
+    }
+
+    // MARK: What he can set (iPhone and iPad; the Mac does not listen)
+
+    private var keep: some View {
+        Section {
+            choice("Seconds before the press", [15, 30, 45, 60], Int(store.data.settings.secondsBefore.rounded()), id: "settings-before") { v in store.editSettings { $0.secondsBefore = Double(v) } }
+            choice("Seconds after the press", [0, 15, 30], Int(store.data.settings.secondsAfter.rounded()), id: "settings-after") { v in store.editSettings { $0.secondsAfter = Double(v) } }
+            Toggle("A voice says Kept", isOn: Binding(get: { store.data.settings.sayKept }, set: { v in store.editSettings { $0.sayKept = v } }))
+                .tint(Theme.settings).accessibilityIdentifier("settings-say-kept")
+            Toggle("Ask for my spoken comment", isOn: Binding(get: { store.data.settings.askComment }, set: { v in store.editSettings { $0.askComment = v } }))
+                .tint(Theme.settings).accessibilityIdentifier("settings-ask-comment")
+        } header: { PartHeading(text: "Keep", symbol: "bookmark.fill", colour: Theme.settings) } footer: {
+            Text("After the press the podcast waits a moment for your comment, then carries on.")
+        }
+    }
+
+    private var playerPart: some View {
+        Section {
+            choice("Downloads kept per show", [1, 3, 5, 10], store.data.settings.downloadsPerShow, id: "settings-per-show") { v in store.editSettings { $0.downloadsPerShow = v } }
+            Stepper(value: Binding(get: { player.speed }, set: { player.setSpeed($0) }), in: AppSettings.speeds, step: 0.1) {
+                HStack { Text("Speed"); Spacer(minLength: 8); Text(ListenText.speed(player.speed)).monospacedDigit().foregroundStyle(.secondary) }
+            }
+            .accessibilityIdentifier("settings-speed")
+        } header: { PartHeading(text: "Player", symbol: "play.circle.fill", colour: Theme.settings) }
+    }
+
+    private var storage: some View {
+        Section {
+            Spread {
+                SettingsRow(symbol: "internaldrive.fill", colour: Theme.settings, title: "Downloads on this iPhone", detail: SizeText.text(downloads.bytesUsed)).accessibilityIdentifier("settings-storage")
+            } second: {
+                if downloads.bytesUsed > 0 { RemoveButton(text: "Remove all downloads") { asksRemoveDownloads = true }.fixedSize().accessibilityIdentifier("settings-remove-downloads") }
+            }
+        } header: { PartHeading(text: "Storage", symbol: "internaldrive.fill", colour: Theme.settings) }
+    }
+
+    /// A few fixed values to choose from, beside the name of the setting.
+    private func choice(_ title: String, _ values: [Int], _ current: Int, id: String, set: @escaping (Int) -> Void) -> some View {
+        Spread {
+            Text(title)
+        } second: {
+            Picker(title, selection: Binding(get: { current }, set: { set($0) })) {
+                ForEach(values, id: \.self) { Text("\($0)").tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier(id)
+        }
+    }
+
+    /// Every episode the app knows of whose sound is on this iPhone.
+    private func removeDownloads() {
+        var ids = Set(store.data.episodes.live.map(\.id))
+        for show in store.data.liveShows { ids.formUnion(feeds.episodes(for: show).map(\.id)) }
+        var removed = 0
+        for id in ids {
+            switch downloads.state(of: id) {
+            case .here, .loading, .failed: downloads.remove(id); removed += 1
+            case .none: break
+            }
+        }
+        store.say(removed == 0 ? "No downloads were found" : "Removed \(count(removed, "download"))")
+    }
+}
+
+/// Every way to keep a note, and what the double press does.
+struct HowToPressScreen: View {
+    private struct Way: Identifiable { let id, symbol, title: String; let lines: [String]; var keeps = true }
+    private let ways: [Way] = [
+        Way(id: "airpods", symbol: "airpodspro", title: "AirPods: triple press", lines: ["Press the stem three times."]),
+        Way(id: "garmin", symbol: "applewatch", title: "Garmin watch: the back button", lines: ["In the watch’s music controls, press back (previous track)."]),
+        Way(id: "lock", symbol: "lock.fill", title: "Lock Screen button", lines: [
+            "1. Hold a finger on the Lock Screen and tap Customise.",
+            "2. Take out one of the two round buttons at the bottom, tap the empty place and choose Keep from Podcast Notes.",
+            "3. Tap Done.",
+        ]),
+        Way(id: "action", symbol: "button.programmable", title: "Action button", lines: ["In the iPhone’s Settings: Action Button, then Shortcut, then choose Keep That from Podcast Notes."]),
+        Way(id: "siri", symbol: "waveform", title: "Siri", lines: ["Say “Keep that in Podcast Notes”."]),
+        Way(id: "button", symbol: "bookmark.fill", title: "The big button", lines: ["Keep, on the Listen page. The small Keep above the tab bar does the same."]),
+        Way(id: "double", symbol: "goforward.30", title: "Double press and the Garmin skip button", lines: ["They jump 30 seconds ahead, as before. They keep nothing."], keeps: false),
+    ]
+    var body: some View {
+        Form {
+            Section {
+                ForEach(ways.filter(\.keeps)) { row($0) }
+            } header: { PartHeading(text: "These keep a note", symbol: "bookmark.fill", colour: Theme.keep) } footer: {
+                Text("Each keeps the last half minute (or what you set) of what is playing in Podcast Notes.")
+            }
+            Section {
+                ForEach(ways.filter { !$0.keeps }) { row($0) }
+            } header: { PartHeading(text: "These do not", symbol: "goforward.30", colour: Theme.settings) }
+        }
+        .formStyle(.grouped).tightPage().navigationTitle("How to press").inlineTitle().screenID("press-screen")
+    }
+    private func row(_ way: Way) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            IconBadge(symbol: way.symbol, colour: way.keeps ? Theme.keep : Theme.settings, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(way.title)
+                ForEach(way.lines, id: \.self) { Text($0).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine).accessibilityIdentifier("press-\(way.id)")
+    }
+}
+
+/// What this app can and cannot do, in plain lines.
+struct LimitsScreen: View {
+    private let lines: [(id: String, symbol: String, title: String, detail: String)] = [
+        ("here", "headphones", "Only podcasts played in Podcast Notes", "A press while another app plays keeps nothing."),
+        ("device", "iphone", "The words are made on this iPhone", "Nothing is sent anywhere, and it costs nothing."),
+        ("swedish", "waveform", "Swedish may be sound only", "When the iPhone cannot make Swedish words, the note keeps its sound and its time."),
+        ("later", "clock", "The words appear a little after the press", "The sound is kept at once; the words follow."),
+        ("mac", "laptopcomputer", "The Mac reads and searches", "Listening is on the iPhone. The Mac plays a note’s sound bit."),
+    ]
+    var body: some View {
+        Form {
+            Section {
+                ForEach(lines, id: \.id) { line in
+                    SettingsRow(symbol: line.symbol, colour: Theme.settings, title: line.title, detail: line.detail).accessibilityIdentifier("limits-\(line.id)")
+                }
+            }
+        }
+        .formStyle(.grouped).tightPage().navigationTitle("Can and cannot").inlineTitle().screenID("limits-screen")
     }
 }
 
@@ -52,7 +202,7 @@ struct SettingsRow: View {
             IconBadge(symbol: symbol, colour: colour, size: 30)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).fixedSize(horizontal: false, vertical: true)
-                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
             Spacer(minLength: 0)
         }

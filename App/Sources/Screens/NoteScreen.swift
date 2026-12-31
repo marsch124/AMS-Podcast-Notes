@@ -1,0 +1,213 @@
+import SwiftUI
+import PodcastCore
+
+/// One note: its one line as the heading, where it is from, "Play this bit again", the words, what he said right
+/// after the press, his own words, and what can be done with it (copy, share, to PARAGON, remove).
+struct NoteScreen: View {
+    var noteID: String
+    /// iPhone: a page of its own with a title. iPad and Mac: the right half of Notes.
+    var titled = true
+    var onRemoved: () -> Void = {}
+
+    @Environment(Store.self) private var store
+    @Environment(Desk.self) private var desk
+    @Environment(Player.self) private var player
+    @Environment(Feeds.self) private var feeds
+    @Environment(NoteMaker.self) private var noteMaker
+    @Environment(Clips.self) private var clips
+    @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
+    @State private var editing = PictureArgs.sheet("words")
+    @State private var asksRemove = false
+    @State private var paragonLine: String?
+
+    var body: some View {
+        Group {
+            if let note = store.data.note(noteID) {
+                page(note)
+            } else {
+                Text("This note is not here any more.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityIdentifier("note-gone")
+            }
+        }
+        .background(Theme.page)
+        .navigationTitle(titled ? "Note" : "Notes").inlineTitle()
+        .screenID("note-screen")
+    }
+
+    private func page(_ note: Note) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(note.firstLine ?? "Note at " + TimeText.text(note.from)).font(.title3.weight(.semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("note-heading")
+                    Text([note.episodeTitle, note.showTitle, note.span].filter { !$0.trimmed.isEmpty }.joined(separator: " · "))
+                        .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-source")
+                }
+                play(note)
+                card("The words", id: "note-words") {
+                    if !note.words.trimmed.isEmpty {
+                        Text(note.words).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-words-text")
+                    }
+                    if let status = note.statusLine {
+                        NoteStatus(note: note, text: status)
+                        if case .failed = note.state {
+                            Button { noteMaker.retry(note.id) } label: { Label("Try again", systemImage: "arrow.clockwise") }
+                                .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-retry")
+                        }
+                    }
+                }
+                if !note.comment.trimmed.isEmpty {
+                    card("What I said", id: "note-comment") {
+                        Text(note.comment).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-comment-text")
+                    }
+                }
+                ownWords(note)
+                actions(note)
+                if let paragonLine { Text(paragonLine).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("note-paragon-line") }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(isPresented: $editing) { OwnWordsEditor(noteID: note.id, text: note.ownWords).notSavedAlert().testLook() }
+        .confirmationDialog("Remove this note?", isPresented: $asksRemove, titleVisibility: .visible) {
+            Button("Remove") {
+                if clips.isPlaying(note) { clips.stop() }
+                if store.removeNote(note.id) { onRemoved() }
+            }
+            .accessibilityIdentifier("note-remove-yes")
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You can undo it for 10 seconds.") }
+    }
+
+    // MARK: The sound bit
+
+    @ViewBuilder private func play(_ note: Note) -> some View {
+        let playing = clips.isPlaying(note), has = !note.clipFile.isEmpty
+        Spread {
+            Button { if playing { clips.stop() } else { clips.play(note) } } label: {
+                Label(playing ? "Stop" : "Play this bit again", systemImage: playing ? "stop.fill" : "play.fill")
+            }
+            .mainButton(Theme.listen, ready: has).accessibilityIdentifier("note-play")
+        } second: {
+            Text(TimeText.length(max(0, note.to - note.from))).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).accessibilityIdentifier("note-length")
+        }
+        if !has { Text("The sound bit is not ready yet.").font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("note-no-sound") }
+        // Mostly a wait ("Still coming from iCloud"), so plain grey words without the red mark.
+        if let problem = clips.problem { Text(problem).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("note-sound-problem") }
+    }
+
+    // MARK: His own words
+
+    private func ownWords(_ note: Note) -> some View {
+        let has = !note.ownWords.trimmed.isEmpty
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                SmallHeading(text: "My own words", colour: Theme.note)
+                Spacer(minLength: 8)
+                Button { editing = true } label: { Label(has ? "Change" : "Write", systemImage: "square.and.pencil") }
+                    .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-own-edit")
+            }
+            if has { Text(note.ownWords).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("note-own-text") }
+        }
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .contentShape(Rectangle()).onTapGesture { editing = true }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("note-own")
+    }
+
+    private func card<Content: View>(_ title: String, id: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            SmallHeading(text: title, colour: Theme.note)
+            content()
+        }
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .accessibilityElement(children: .contain).accessibilityIdentifier(id)
+    }
+
+    // MARK: What can be done with it
+
+    private func actions(_ note: Note) -> some View {
+        Flow(spacing: 6) {
+            Button { Clipboard.copy(ShareText.text(note)); store.say("Copied") } label: { Label("Copy", systemImage: "doc.on.doc") }
+                .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-copy")
+            ShareLink(item: ShareText.text(note)) { Label("Share", systemImage: "square.and.arrow.up") }
+                .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-share")
+            Button { toParagon(note) } label: { Label("To PARAGON", systemImage: "arrow.up.forward.app") }
+                .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-paragon")
+            #if os(iOS)
+            Button { openEpisode(note) } label: { Label("Open the episode here", systemImage: "play.circle") }
+                .buttonStyle(SoftButton(colour: Theme.note)).fixedSize().accessibilityIdentifier("note-open-episode")
+            #endif
+            RemoveButton(text: "Remove") { asksRemove = true }.fixedSize().padding(.vertical, 4).accessibilityIdentifier("note-remove")
+        }
+        .padding(.top, 2)
+    }
+
+    private func toParagon(_ note: Note) {
+        guard let url = URL(string: Paragon.captureLink(ShareText.paragonText(note))) else { paragonLine = "PARAGON is not on this device"; return }
+        openURL(url) { opened in paragonLine = opened ? nil : "PARAGON is not on this device" }
+    }
+
+    /// Plays the episode from where the note starts, and shows the player.
+    private func openEpisode(_ note: Note) {
+        if let mark = store.data.episode(note.episodeID) { player.play(mark) }
+        else if let episode = feeds.episode(note.episodeID) { player.play(episode) }
+        else { store.say("This episode is not in your shows any more."); return }
+        player.seek(to: note.from)
+        desk.part = .listen
+    }
+}
+
+/// His own words for a note. Enter is a new line; Cancel (Escape on the Mac) leaves them as they were.
+struct OwnWordsEditor: View {
+    var noteID: String
+    @State private var text: String
+    private let before: String
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var typing: Bool
+
+    init(noteID: String, text: String) {
+        self.noteID = noteID; before = text
+        _text = State(initialValue: text)
+    }
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text)
+                .focused($typing)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+                .padding(8)
+                .background(Theme.page)
+                .accessibilityIdentifier("words-editor")
+                .navigationTitle("My own words").inlineTitle()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("words-cancel")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { save() }.mainButton(Theme.note).keyboardShortcut(.return, modifiers: .command).accessibilityIdentifier("words-save")
+                    }
+                }
+        }
+        .macSheet(width: 460, height: 340)
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
+        .interactiveDismissDisabled(text != before)
+        .onAppear { typing = true }
+        .screenID("words-screen")
+    }
+
+    private func save() {
+        // A newer version of the app has saved the data: the alert is up and the page stays open.
+        guard !store.refusesChanges() else { return }
+        store.setOwnWords(noteID, text.trimmed)
+        dismiss()
+    }
+}
