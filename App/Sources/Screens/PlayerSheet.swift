@@ -2,95 +2,174 @@
 import SwiftUI
 import PodcastCore
 
-/// The player as a page on top, opened from the small player: the show's cover and its colour, the time line,
+/// What the player said after a press ("Kept"), shown for four seconds on whichever page is open.
+private struct Said: ViewModifier {
+    @Binding var text: String?
+    @Environment(Player.self) private var player
+    @State private var round = 0
+    func body(content: Content) -> some View {
+        content.onChange(of: player.lastKeepMessage) { _, new in
+            guard let new else { return }
+            text = new; round += 1
+            let mine = round
+            Task { try? await Task.sleep(for: .seconds(4)); if mine == round { text = nil } }
+        }
+    }
+}
+
+/// The player: a page on top, opened from the small player. The show's cover and its colour, the time line,
 /// Apple's transport symbols, ONE main button (Keep), and speed, sleep and queue at the foot.
 struct PlayerSheet: View {
     @Environment(Store.self) private var store
     @Environment(Desk.self) private var desk
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
+    /// `-kept` keeps the line up for a picture.
     @State private var said: String? = Store.isSample && LaunchArg.has("-kept") ? "Kept" : nil
-    @State private var round = 0
-    @State private var showsSpeed = false
+    @State private var showsSpeed = PictureArgs.sheet("speed")
+    @State private var tone = Color(CoverTone.plain)
 
     var body: some View {
-        Group {
-            if let now = player.current { page(now) } else { ContentUnavailableView("Nothing is playing", systemImage: "play.circle", description: Text("Choose an episode from your shows.")) }
-        }
-        .presentationDragIndicator(.visible)
-        .onAppear { PictureArgs.apply(player) }
-        .onChange(of: player.lastKeepMessage) { _, new in if let new { flash(new) } }
-        .screenID("player-sheet")
+        Group { if let now = player.current { playing(now) } else { nothing } }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { LinearGradient(colors: [tone.mix(with: .black, by: 0.18), tone.mix(with: .black, by: 0.62)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
+            .environment(\.colorScheme, .dark)
+            .task(id: player.current?.id) { await takeColour() }
+            .modifier(Said(text: $said))
+            .presentationDragIndicator(.visible)
+            .onAppear { PictureArgs.apply(player) }
+            .screenID("player-sheet")
     }
 
-    private func page(_ now: PlayingEpisode) -> some View {
-        let tone = Cover.colour(now.show.title)
-        return GeometryReader { geo in
-            VStack(spacing: 0) {
-                Spacer(minLength: 12)
-                Artwork(url: now.artwork, seed: now.show.title, size: min(geo.size.width - 56, geo.size.height * 0.42))
-                    .scaleEffect(player.isPlaying ? 1 : 0.9).animation(.spring(duration: 0.35), value: player.isPlaying)
-                    .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
-                Spacer(minLength: 12)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(now.episode.title).font(.title2.bold()).lineLimit(2).accessibilityAddTraits(.isHeader).accessibilityIdentifier("listen-title")
-                    Text([now.show.title, now.episode.date.map { DayText.brief($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                TimeLine(position: player.position, duration: player.duration, marks: player.notesKeptInCurrent, onColour: true) { player.seek(to: $0) }.padding(.top, 10)
-                HStack {
-                    Spacer()
-                    Button { player.jump(by: -15) } label: { Image(systemName: "gobackward.15").font(.title).frame(width: 60, height: 60) }.accessibilityLabel("Back 15 seconds")
-                    Spacer()
-                    Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44)).frame(width: 76, height: 68).contentTransition(.symbolEffect(.replace)) }
-                        .accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("listen-play")
-                    Spacer()
-                    Button { player.jump(by: 30) } label: { Image(systemName: "goforward.30").font(.title).frame(width: 60, height: 60) }.accessibilityLabel("Ahead 30 seconds")
-                    Spacer()
-                }
-                .buttonStyle(.plain).padding(.vertical, 6)
-                Button { player.keep(from: .button); if let m = player.lastKeepMessage { flash(m) } } label: {
-                    Label(player.isListeningForComment ? "Say your comment, or wait" : said ?? ListenText.keepButton(secondsBefore: store.data.settings.secondsBefore),
-                          systemImage: said == nil && !player.isListeningForComment ? "bookmark" : "bookmark.fill")
-                        .font(.headline).frame(maxWidth: .infinity).contentTransition(.symbolEffect(.replace))
-                }
-                .buttonStyle(.glassProminent).tint(Color(hex: "FFC53D")).foregroundStyle(.black).controlSize(.extraLarge)
-                .accessibilityIdentifier("listen-keep")
-                Spacer(minLength: 14)
-                foot
+    private func takeColour() async {
+        guard let now = player.current else { return }
+        if Store.isSample { tone = Cover.colour(now.show.title); return }
+        guard let url = now.artwork, let found = await Pictures.shared.tone(url), !Task.isCancelled else { return }
+        withAnimation(.easeInOut(duration: 0.4)) { tone = Color(found) }
+    }
+
+    // MARK: Something is loaded
+
+    /// The largest cover that leaves everything on the screen; with very large text the page scrolls.
+    private func playing(_ now: PlayingEpisode) -> some View {
+        GeometryReader { geo in
+            let widest = min(geo.size.width - 56, 460)
+            ViewThatFits(in: .vertical) {
+                page(now, cover: min(widest, geo.size.height * 0.44))
+                page(now, cover: min(widest, geo.size.height * 0.3))
+                page(now, cover: 110)
+                ScrollView { page(now, cover: 110) }
             }
-            .padding(.horizontal, 28).padding(.bottom, 6)
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .foregroundStyle(.white)
-        .background { LinearGradient(colors: [tone.mix(with: .black, by: 0.18), tone.mix(with: .black, by: 0.62)], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-        .environment(\.colorScheme, .dark)
     }
 
-    /// Speed, sleep and queue: a symbol with its word, on one piece of glass.
+    private func page(_ now: PlayingEpisode, cover: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 24)
+            Artwork(url: now.artwork, seed: now.show.title, size: cover)
+                .scaleEffect(player.isPlaying ? 1 : 0.92).animation(.spring(duration: 0.35), value: player.isPlaying)
+                .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+            Spacer(minLength: 12)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(now.episode.title).font(.title2.bold()).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("listen-title")
+                Text([now.show.title, now.episode.date.map { DayText.brief($0) } ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .foregroundStyle(.white.opacity(0.75)).lineLimit(1).accessibilityIdentifier("listen-show")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            TimeLine(position: player.position, duration: player.duration, marks: player.notesKeptInCurrent) { player.seek(to: $0) }.padding(.top, 8)
+            controls
+            Button { player.keep(from: .button) } label: {
+                Label(ListenText.keepButton(secondsBefore: store.data.settings.secondsBefore), systemImage: "bookmark.fill")
+                    .font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent).tint(Theme.keepBright).controlSize(.extraLarge).accessibilityIdentifier("listen-keep")
+            line.padding(.top, 6)
+            Spacer(minLength: 10)
+            foot
+        }
+        .padding(.horizontal, 28).padding(.bottom, 8).frame(maxWidth: 516)
+    }
+
+    /// One line under the main button: a real problem, else what the press did, else the other way to press.
+    @ViewBuilder private var line: some View {
+        Group {
+            if let problem = player.problem {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm).accessibilityHidden(true)
+                    Text(problem).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine).accessibilityIdentifier("listen-problem")
+            } else if player.isListeningForComment {
+                Label("Kept. Say your comment, or wait", systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-comment")
+            } else if let said {
+                Label(said, systemImage: "bookmark.fill").fontWeight(.semibold).foregroundStyle(Theme.keepBright).accessibilityIdentifier("listen-kept")
+            } else {
+                Text("or triple press on the AirPods").foregroundStyle(.white.opacity(0.75)).accessibilityIdentifier("listen-keep-hint")
+            }
+        }
+        .font(.footnote).labelStyle(.titleAndIcon)
+    }
+
+    private var controls: some View {
+        HStack(spacing: 0) {
+            Spacer()
+            Button { player.jump(by: -15) } label: { Image(systemName: "gobackward.15").font(.title).frame(width: 60, height: 60).contentShape(Rectangle()) }
+                .accessibilityLabel("Back 15 seconds").accessibilityIdentifier("listen-back")
+            Spacer()
+            Button { player.toggle() } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.system(size: 44)).frame(width: 76, height: 64).contentShape(Rectangle())
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("listen-play")
+            Spacer()
+            Button { player.jump(by: 30) } label: { Image(systemName: "goforward.30").font(.title).frame(width: 60, height: 60).contentShape(Rectangle()) }
+                .accessibilityLabel("Ahead 30 seconds").accessibilityIdentifier("listen-ahead")
+            Spacer()
+        }
+        .buttonStyle(.plain).padding(.vertical, 4)
+    }
+
+    /// Speed, sleep and queue: a figure or a symbol with its word, on one piece of glass.
     private var foot: some View {
         HStack(spacing: 0) {
-            Button { showsSpeed = true } label: { footLabel(ListenText.speed(player.speed) + "×", "Speed") }
-                .popover(isPresented: $showsSpeed) { SpeedPicker().presentationCompactAdaptation(.popover) }.accessibilityIdentifier("listen-speed")
+            Button { showsSpeed = true } label: { item("Speed") { Text(ListenText.speed(player.speed) + "×").font(.headline).monospacedDigit() } }
+                .accessibilityLabel("Speed " + ListenText.speed(player.speed)).accessibilityIdentifier("listen-speed")
+                .popover(isPresented: $showsSpeed) { SpeedPicker().presentationCompactAdaptation(.popover).testLook() }
             Menu {
-                Button("Off") { player.setSleep(minutes: nil) }
-                ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) min") { player.setSleep(minutes: m) } }
-                Button("End of episode") { player.setSleepAtEndOfEpisode() }
-            } label: { footLabel(nil, "Sleep", symbol: "moon.zzz") }.accessibilityIdentifier("listen-sleep")
-            Button { dismiss(); desk.part = .queue } label: { footLabel(nil, "Queue", symbol: "list.bullet") }.accessibilityIdentifier("listen-queue")
+                Button("Off") { player.setSleep(minutes: nil) }.accessibilityIdentifier("sleep-off")
+                ForEach([15, 30, 45, 60], id: \.self) { m in Button("\(m) min") { player.setSleep(minutes: m) }.accessibilityIdentifier("sleep-\(m)") }
+                Button("End of episode") { player.setSleepAtEndOfEpisode() }.accessibilityIdentifier("sleep-end")
+            } label: {
+                TimelineView(.periodic(from: .now, by: 20)) { time in
+                    let on = player.sleepsAtEndOfEpisode || (player.sleepEndsAt.map { $0 > time.date } ?? false)
+                    item(player.sleepsAtEndOfEpisode ? "Sleep at the end" : on ? ListenText.sleep(endsAt: player.sleepEndsAt, now: time.date) : "Sleep") {
+                        Image(systemName: on ? "moon.fill" : "moon").font(.title3)
+                    }
+                }
+            }
+            .accessibilityIdentifier("listen-sleep")
+            Button { dismiss(); desk.part = .queue } label: { item("Queue \(store.data.queued.count)") { Image(systemName: "list.bullet").font(.title3) } }
+                .accessibilityIdentifier("listen-queue")
         }
-        .buttonStyle(.plain).padding(.vertical, 6).glassEffect(.regular, in: Capsule())
+        .buttonStyle(.plain).padding(.vertical, 4).glassEffect(.regular, in: Capsule())
     }
-    private func footLabel(_ text: String?, _ word: String, symbol: String = "") -> some View {
-        VStack(spacing: 1) {
-            if let text { Text(text).font(.headline).monospacedDigit().frame(height: 24) } else { Image(systemName: symbol).font(.title3).frame(height: 24) }
-            Text(word).font(.caption)
+    private func item(_ word: String, @ViewBuilder _ top: () -> some View) -> some View {
+        VStack(spacing: 1) { top().frame(minHeight: 24); Text(word).font(.caption).lineLimit(1).minimumScaleFactor(0.8) }
+            .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+    }
+
+    // MARK: Nothing is loaded
+
+    private var nothing: some View {
+        ContentUnavailableView {
+            Label("Nothing is playing", systemImage: "play.circle")
+        } description: { Text(player.problem ?? "Choose an episode from your shows.") } actions: {
+            Button("Choose an episode") { dismiss(); desk.part = .shows }.mainButton(Theme.listen).accessibilityIdentifier("listen-choose")
         }
-        .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-    }
-    private func flash(_ text: String) {
-        said = text; round += 1; let mine = round
-        Task { try? await Task.sleep(for: .seconds(4)); if mine == round { said = nil } }
+        .accessibilityIdentifier("listen-empty")
     }
 }
 
@@ -100,7 +179,8 @@ struct SmallPlayer: View {
     @Environment(Desk.self) private var desk
     @Environment(\.tabViewBottomAccessoryPlacement) private var place
     @Environment(\.colorScheme) private var scheme
-    @State private var said = false
+    @State private var said: String?
+
     var body: some View {
         HStack(spacing: 10) {
             if let now = player.current {
@@ -109,7 +189,7 @@ struct SmallPlayer: View {
                         Artwork(url: now.artwork, seed: now.show.title, size: 30)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(now.episode.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            if place != .inline { Text(said ? "Kept" : ListenText.remaining(position: player.position, duration: player.duration).replacingOccurrences(of: "−", with: "") + " left").font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1) }
+                            if place != .inline { detail }
                         }
                         Spacer(minLength: 0)
                     }
@@ -118,46 +198,94 @@ struct SmallPlayer: View {
                 .accessibilityLabel("Open the player: \(now.episode.title)").accessibilityIdentifier("mini-open")
                 Button { player.toggle() } label: { Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 40, height: 44).contentShape(Rectangle()) }
                     .accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("mini-play")
-                Button { player.keep(from: .button); said = true; Task { try? await Task.sleep(for: .seconds(4)); said = false } } label: {
-                    Label("Keep", systemImage: said ? "bookmark.fill" : "bookmark").labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink(Theme.keep, scheme)).frame(minHeight: 44).contentShape(Rectangle())
+                Button { player.keep(from: .button) } label: {
+                    Label("Keep", systemImage: "bookmark.fill").labelStyle(.titleAndIcon).font(.subheadline.weight(.semibold)).foregroundStyle(gold).frame(minHeight: 44).contentShape(Rectangle())
                 }
-                .accessibilityIdentifier("mini-keep")
+                .fixedSize().accessibilityIdentifier("mini-keep")
+            } else if let problem = player.problem {
+                ProblemLine(text: problem, id: "mini-problem")
+                Spacer(minLength: 0)
             } else {
-                Label("Nothing is playing", systemImage: "play.circle").font(.subheadline).foregroundStyle(.secondary)
+                Label("Nothing is playing", systemImage: "play.circle").font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("mini-empty")
                 Spacer(minLength: 0)
             }
         }
         .buttonStyle(.plain).padding(.horizontal, 14)
+        .modifier(Said(text: $said))
         .onAppear { PictureArgs.apply(player) }
+        .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
+    }
+
+    private var gold: Color { Theme.ink(Theme.keep, scheme) }
+    private var detail: some View {
+        Group {
+            if player.problem != nil {
+                HStack(spacing: 4) { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.alarm); Text("Cannot play. Tap to see why") }.accessibilityIdentifier("mini-problem")
+            } else if player.isListeningForComment {
+                Text("Say your comment, or wait").foregroundStyle(gold).fontWeight(.semibold)
+            } else if let said {
+                Text(said).foregroundStyle(gold).fontWeight(.semibold).accessibilityIdentifier("mini-kept")
+            } else {
+                Text(player.duration > 0 ? TimeText.text(max(0, player.duration - player.position)) + " left" : player.current?.show.title ?? "").foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption).monospacedDigit().lineLimit(1)
     }
 }
 
-/// Search, in its own place at the end of the tab bar: the notes by any word.
+/// Search, in its own place at the end of the tab bar: the notes by any word, and the shows by name.
 struct SearchScreen: View {
     @Environment(Store.self) private var store
-    @State private var query = LaunchArg.value("-search") ?? ""
+    @Environment(NoteMaker.self) private var noteMaker
+    enum Place: Hashable { case note(String), show(String) }
+    @State private var path: [Place] = []
+    @State private var query = Store.isSample ? LaunchArg.value("-search") ?? "" : ""
+
     var body: some View {
-        NavigationStack {
-            let found = query.trimmed.isEmpty ? [] : NoteSearch.filter(store.data.liveNotes, query)
-            List(found) { note in
-                NavigationLink { NoteScreen(noteID: note.id) } label: {
-                    VStack(alignment: .leading, spacing: 2) { Text(note.firstLine ?? "Note").lineLimit(2); Text(note.episodeTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+        NavigationStack(path: $path) {
+            let asked = !query.trimmed.isEmpty
+            let notes = asked ? NoteGroups.byEpisode(NoteSearch.filter(store.data.liveNotes, query)).flatMap(\.notes) : []
+            let shows = ShowSearch.filter(store.data.liveShows, query)
+            List {
+                if !notes.isEmpty {
+                    Section {
+                        ForEach(notes) { note in
+                            NavigationLink(value: Place.note(note.id)) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if let line = note.firstLine { Text(line).lineLimit(2) }
+                                    if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
+                                    Text(note.episodeTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                            .accessibilityIdentifier("found-\(note.id)")
+                        }
+                    } header: {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            PartHeading(text: "Notes", symbol: Part.notes.symbol, colour: Theme.notes)
+                            Text(SearchCount.text(found: notes.count, total: store.data.liveNotes.count)).font(.subheadline).quietDetail().textCase(nil).accessibilityIdentifier("notes-count")
+                        }
+                    }
+                }
+                if !shows.isEmpty {
+                    Section {
+                        ForEach(shows) { show in NavigationLink(value: Place.show(show.id)) { ShowRow(show: show) }.accessibilityIdentifier("found-\(show.id)") }
+                    } header: { PartHeading(text: "Shows", symbol: Part.shows.symbol, colour: Theme.shows) }
                 }
             }
+            .compactSections()
             .overlay {
-                if query.trimmed.isEmpty { ContentUnavailableView("Search your notes", systemImage: "magnifyingglass", description: Text("Any word in a note, a comment or a title.")) }
-                else if found.isEmpty { ContentUnavailableView.search(text: query) }
+                if !asked { ContentUnavailableView("Search", systemImage: "magnifyingglass", description: Text("Any word in a note, or the name of a show.")) }
+                else if notes.isEmpty, shows.isEmpty { ContentUnavailableView.search(text: query) }
             }
             .navigationTitle("Search").searchable(text: $query, prompt: "Notes and shows")
+            .navigationDestination(for: Place.self) { p in
+                switch p {
+                case .note(let id): NoteScreen(noteID: id) { path.removeAll() }
+                case .show(let id): ShowPage(showID: id) { path.removeAll() }
+                }
+            }
         }
+        .screenID("search-screen")
     }
 }
 #endif
-
-/// Invented covers for the sample shows, each with a colour of its own.
-enum Cover {
-    private static let all: [(String, Color, String)] = [("Morning", Color(hex: "C27A1A"), "sun.horizon.fill"), ("Miles", Color(hex: "2F62C9"), "figure.run"),
-                                                         ("Kväll", Color(hex: "6A45B8"), "moon.stars.fill"), ("Werk", Color(hex: "3C7A3A"), "hammer.fill")]
-    static func colour(_ title: String) -> Color { all.first { title.contains($0.0) }?.1 ?? Color(hex: "4B4FBF") }
-    static func symbol(_ title: String) -> String { all.first { title.contains($0.0) }?.2 ?? "mic.fill" }
-}

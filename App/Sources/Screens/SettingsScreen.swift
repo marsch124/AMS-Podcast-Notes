@@ -133,7 +133,7 @@ struct HowToPressScreen: View {
         ]),
         Way(id: "action", symbol: "button.programmable", title: "Action button", lines: ["In the iPhone’s Settings: Action Button, then Shortcut, then choose Keep That from Podcast Notes."]),
         Way(id: "siri", symbol: "waveform", title: "Siri", lines: ["Say “Keep that in Podcast Notes”."]),
-        Way(id: "button", symbol: "bookmark.fill", title: "The big button", lines: ["Keep, on the Listen page. The small Keep above the tab bar does the same."]),
+        Way(id: "button", symbol: "bookmark.fill", title: "The Keep button", lines: ["Keep, in the player. The Keep in the small player does the same."]),
         Way(id: "double", symbol: "goforward.30", title: "Double press and the Garmin skip button", lines: ["They jump 30 seconds ahead, as before. They keep nothing."], keeps: false),
     ]
     var body: some View {

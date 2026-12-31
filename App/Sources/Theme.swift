@@ -21,6 +21,8 @@ enum Theme {
     /// Listen (the player) · Notes (the list) · one note · Shows and Queue · the Keep button · Settings · a real failure.
     static let listen = paint(Paint.listen), notes = paint(Paint.notes), note = paint(Paint.note), shows = paint(Paint.shows)
     static let keep = paint(Paint.keep), settings = paint(Paint.settings), alarm = paint(Paint.alarm)
+    /// The gold on a coloured or dark page: the Keep button and the marks of the player.
+    static let keepBright = Color(hex: "FFC53D")
     static let corner: CGFloat = 12
 
     /// A colour of the paint box: its day value by day, its night value at night.

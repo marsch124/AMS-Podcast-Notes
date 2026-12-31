@@ -14,7 +14,8 @@ struct PodcastNotesApp: App {
         #if os(macOS)
         Window("AMS Podcast Notes", id: "main") { root.frame(minWidth: 760, minHeight: 520) }
             .defaultSize(width: 1040, height: 720)
-            .commands { AppCommands(desk: parts.desk) }
+            .commands { AppCommands() }
+        Settings { SettingsScreen().appParts(parts).testLook().frame(width: 540, height: 620) }
         Window("How it works", id: "guide") { NavigationStack { GuideView() }.testLook() }.defaultSize(width: 520, height: 700)
         Window("What's new", id: "news") { NavigationStack { WhatsNewView() }.testLook() }.defaultSize(width: 520, height: 700)
         #else
@@ -56,29 +57,18 @@ extension View {
     }
 }
 
-/// The parts of the app: the four tabs of the iPhone, and Settings.
+/// The parts of the app: the tabs of iPhone and iPad. The player and Settings open on top. The Mac shows Notes only.
 enum Part: String, CaseIterable, Identifiable, Hashable {
-    case listen, notes, shows, queue, settings
-    /// Also its identifier on the screen: "tab-listen", "tab-notes", "tab-shows", "tab-queue", "tab-settings".
+    case notes, shows, queue, search
     var id: String { "tab-" + rawValue }
     var title: String {
-        switch self { case .listen: "Listen"; case .notes: "Notes"; case .shows: "Shows"; case .queue: "Queue"; case .settings: "Settings" }
+        switch self { case .notes: "Notes"; case .shows: "Shows"; case .queue: "Queue"; case .search: "Search" }
     }
     var symbol: String {
-        switch self { case .listen: "play.circle"; case .notes: "note.text"; case .shows: "square.grid.2x2"; case .queue: "list.bullet"; case .settings: "gearshape" }
+        switch self { case .notes: "note.text"; case .shows: "square.stack"; case .queue: "list.bullet"; case .search: "magnifyingglass" }
     }
     var colour: Color {
-        switch self { case .listen: Theme.listen; case .notes: Theme.notes; case .shows, .queue: Theme.shows; case .settings: Theme.settings }
-    }
-    /// The iPhone's tabs. Settings opens from the gear on Shows.
-    static let tabs: [Part] = [.listen, .notes, .shows, .queue]
-    /// The side bar of iPad and Mac. The Mac reads and searches notes in 0.1; listening is on the iPhone.
-    static var sidebar: [Part] {
-        #if os(macOS)
-        [.notes, .settings]
-        #else
-        [.listen, .notes, .shows, .queue, .settings]
-        #endif
+        switch self { case .notes, .search: Theme.notes; case .shows, .queue: Theme.shows }
     }
 }
 
@@ -88,29 +78,29 @@ final class Desk {
     var part: Part
     /// The note to show (from a link `amspodcastnotes://note/<id>`, or a tap). The Notes page opens it and sets it back to nil.
     var openNoteID: String?
-    /// Settings as a page on top (the iPhone's gear).
+    /// Settings as a page on top (the gear on iPhone and iPad; the Mac has its own Settings window).
     var showsSettings = false
-    /// The player as a page on top (iPhone).
+    /// The player as a page on top (iPhone and iPad).
     var showsPlayer = false
-    var tab = "notes"
 
     init() {
-        let wanted = LaunchArg.value("-open").flatMap { Part(rawValue: $0) }
-        part = wanted.flatMap { Part.sidebar.contains($0) ? $0 : nil } ?? Part.sidebar[0]
+        let wanted = LaunchArg.value("-open") ?? ""
+        part = Part(rawValue: wanted) ?? .notes
+        showsPlayer = wanted == "listen"
+        showsSettings = wanted == "settings"
         openNoteID = LaunchArg.value("-note")
         if openNoteID != nil { part = .notes }
     }
     /// A link into the app.
     func open(_ url: URL) {
         guard let id = Paragon.noteID(fromLink: url.absoluteString) else { return }
-        showsSettings = false
+        showsSettings = false; showsPlayer = false
         part = .notes
         openNoteID = id
     }
 }
 
 private struct AppCommands: Commands {
-    var desk: Desk
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
     #endif
@@ -120,52 +110,34 @@ private struct AppCommands: Commands {
             Button("How it works") { openWindow(id: "guide") }
             Button("What's new") { openWindow(id: "news") }
         }
-        CommandGroup(replacing: .appSettings) { Button("Settings…") { desk.part = .settings }.keyboardShortcut(",") }
         CommandGroup(replacing: .newItem) {}
         #endif
-        CommandGroup(before: .toolbar) { Button("Notes") { desk.part = .notes }.keyboardShortcut("1") }
     }
 }
 
-/// iPhone: four tabs. iPad and Mac: a side bar.
+/// iPhone and iPad: Apple's tab bar with the small player above it. Mac: the notes, with the open note beside them.
 struct RootView: View {
     @Environment(Store.self) private var store
     @Environment(Desk.self) private var desk
-    @Environment(Player.self) private var player
     @Environment(\.scenePhase) private var phase
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var width
+    /// Above the tab bar and the small player (on the iPad the tabs are at the top).
+    private var undoLift: CGFloat { width == .compact ? 124 : 72 }
+    #else
+    @Environment(\.openSettings) private var openSettings
+    private let undoLift: CGFloat = 14
     #endif
-    private var isNarrow: Bool {
-        #if os(iOS)
-        width == .compact
-        #else
-        false
-        #endif
-    }
-
-    /// Above the tab bar, and above the small player when it is there.
-    private var undoLift: CGFloat {
-        #if os(iOS)
-        let small: CGFloat = player.current != nil && desk.part != .listen && desk.part != .settings ? 52 : 0
-        return (isNarrow ? 60 : 14) + small
-        #else
-        return 14
-        #endif
-    }
 
     var body: some View {
-        @Bindable var desk = desk
-        Group { if isNarrow { tabs } else { sidebar } }
-            .tint(desk.part.colour)
+        parts
             .notSavedAlert(onSheet: false)
             .overlay(alignment: .bottom) { UndoBar().padding(.bottom, undoLift) }
-            .sheet(isPresented: $desk.showsSettings) { SettingsScreen(isSheet: true).notSavedAlert().testLook() }
             .onOpenURL { desk.open($0) }
-            // A narrow window has no Settings tab: it opens as a page on top instead.
-            .onChange(of: isNarrow, initial: true) { _, narrow in if narrow, desk.part == .settings { desk.part = .shows; desk.showsSettings = true } }
             .onAppear { store.firstScreenShown() }
             #if os(macOS)
+            // `-open:settings`: the Settings window for a picture.
+            .onAppear { if Store.isSample, desk.showsSettings { openSettings() } }
             // Quitting the Mac app changes no phase: the last letters are written here.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store.flush() }
             #endif
@@ -175,57 +147,38 @@ struct RootView: View {
             .screenID("root")
     }
 
-    private var tabs: some View {
-        #if os(iOS)
+    #if os(iOS)
+    private var parts: some View {
         @Bindable var desk = desk
-        return TabView(selection: $desk.tab) {
-            Tab("Notes", systemImage: "note.text", value: "notes") { NotesScreen() }
-            Tab("Shows", systemImage: "square.stack", value: "shows") { ShowsScreen() }
-            Tab("Queue", systemImage: "list.bullet", value: "queue") { QueueScreen() }
-            Tab(value: "search", role: .search) { SearchScreen() }
+        return TabView(selection: $desk.part) {
+            Tab(Part.notes.title, systemImage: Part.notes.symbol, value: Part.notes) { NotesScreen() }
+            Tab(Part.shows.title, systemImage: Part.shows.symbol, value: Part.shows) { ShowsScreen() }
+            Tab(Part.queue.title, systemImage: Part.queue.symbol, value: Part.queue) { QueueScreen() }
+            Tab(value: Part.search, role: .search) { SearchScreen() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory { SmallPlayer() }
-        .sheet(isPresented: $desk.showsPlayer) { PlayerSheet().testLook() }
-        // The parts of the app still say "open Listen": on the iPhone that is the player on top.
-        .onChange(of: desk.part, initial: true) { _, p in
-            if p == .listen { if LaunchArg.value("-open") == "listen" || desk.showsPlayer { desk.showsPlayer = true }; desk.part = .notes } else if p != .settings { desk.tab = p.rawValue }
-        }
-        #else
-        return EmptyView()
-        #endif
+        .tint(desk.part.colour)
+        .sheet(isPresented: $desk.showsPlayer) { PlayerSheet().notSavedAlert().testLook() }
+        // On the tabs' own frame, so the player and Settings never wait for each other on one view.
+        .background { Color.clear.sheet(isPresented: $desk.showsSettings) { SettingsScreen(isSheet: true).notSavedAlert().testLook() } }
     }
+    #else
+    private var parts: some View { NotesScreen().tint(Theme.notes) }
+    #endif
+}
 
-    private var sidebar: some View {
-        @Bindable var desk = desk
-        return NavigationSplitView {
-            List(selection: Binding(get: { Optional(desk.part) }, set: { if let p = $0 { desk.part = p } })) {
-                ForEach(Part.sidebar) { p in
-                    Label(p.title, systemImage: p.symbol).tag(p).accessibilityIdentifier(p.id)
-                }
-            }
-            .navigationTitle("Podcast Notes")
-            #if os(macOS)
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
-            .safeAreaInset(edge: .bottom) {
-                Label("Listening is on the iPhone", systemImage: "iphone").font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.bottom, 8)
-                    .accessibilityIdentifier("mac-listening-line")
-            }
-            #endif
-        } detail: { page(desk.part) }
-    }
-
-    @ViewBuilder private func page(_ p: Part) -> some View {
-        switch p {
-        case .listen: ListenScreen()
-        case .notes: NotesScreen()
-        case .shows: ShowsScreen()
-        case .queue: QueueScreen()
-        case .settings: SettingsScreen()
+#if os(iOS)
+/// The gear: Settings, on Notes and Shows.
+struct SettingsButton: ToolbarContent {
+    @Environment(Desk.self) private var desk
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button { desk.showsSettings = true } label: { Label("Settings", systemImage: "gearshape") }.accessibilityIdentifier("open-settings")
         }
     }
 }
+#endif
 
 /// One plain line when something about saving or iCloud needs saying; nothing when all is well. Every main page
 /// shows it at its top, so it is never silent.

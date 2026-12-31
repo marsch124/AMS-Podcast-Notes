@@ -17,55 +17,71 @@ final class PodcastNotesUITests: XCTestCase {
         #endif
     }
 
-    /// The shell: the four tabs are there (on the Mac: Notes and Settings), and each opens its page.
+    /// The frame: the four tabs, each with its page; the small player opens the player; the gear opens Settings.
+    /// On the Mac: the notes with the open one beside them.
     func testTabs() {
         let app = launch()
         #if os(macOS)
-        XCTAssertTrue(el(app, "tab-notes").waitForExistence(timeout: 30))
-        XCTAssertTrue(el(app, "tab-settings").exists)
+        XCTAssertTrue(el(app, "notes-screen").waitForExistence(timeout: 30))
+        XCTAssertTrue(el(app, "note-heading").waitForExistence(timeout: 10))
         XCTAssertTrue(el(app, "mac-listening-line").exists)
         #else
-        XCTAssertTrue(tab(app, "listen").waitForExistence(timeout: 30))
-        for name in ["notes", "shows", "queue", "listen"] {
-            let screen = name + "-screen"
-            XCTAssertTrue(tab(app, name).exists, name)
+        XCTAssertTrue(tab(app, "notes").waitForExistence(timeout: 30))
+        for name in ["shows", "queue", "search", "notes"] {
             tab(app, name).tap()
-            XCTAssertTrue(el(app, screen).waitForExistence(timeout: 10), screen)
+            XCTAssertTrue(el(app, name + "-screen").waitForExistence(timeout: 10), name)
         }
+        el(app, "mini-open").tap()
+        XCTAssertTrue(el(app, "listen-keep").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "listen-speed").exists)
+        el(app, "listen-queue").tap()
+        XCTAssertTrue(el(app, "queue-screen").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "listen-keep").waitForNonExistence(timeout: 10))
+        tab(app, "notes").tap()
+        el(app, "open-settings").tap()
+        XCTAssertTrue(el(app, "settings-done").waitForExistence(timeout: 10))
+        el(app, "settings-done").tap()
+        XCTAssertTrue(el(app, "settings-done").waitForNonExistence(timeout: 10))
         #endif
     }
 
-    /// The main path on invented data: open a note and play its sound bit again; then Shows and a show's page.
+    /// The main path on invented data: open a note and play its sound bit again; then a show's page.
     func testNoteAndShow() {
         let app = launch()
-        XCTAssertTrue(tab(app, "notes").waitForExistence(timeout: 30))
-        tab(app, "notes").tap()
-        XCTAssertTrue(el(app, "notes-search").waitForExistence(timeout: 10))
         let row = el(app, "note-note_sample1")
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.tap()
         XCTAssertTrue(el(app, "note-heading").waitForExistence(timeout: 10))
-        XCTAssertTrue(el(app, "note-words").exists)
+        XCTAssertTrue(el(app, "note-words-text").exists)
         let play = el(app, "note-play")
-        XCTAssertTrue(play.exists)
         XCTAssertEqual(play.label, "Play this bit again")
         play.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'note-play' AND label == 'Stop'")).firstMatch.waitForExistence(timeout: 5))
         el(app, "note-play").tap()
-        XCTAssertTrue(el(app, "note-own-edit").exists)
         XCTAssertTrue(el(app, "note-copy").exists)
+        XCTAssertTrue(el(app, "note-more").exists)
         #if !os(macOS)
         // The Mac has no Shows: listening is on the iPhone.
         tab(app, "shows").tap()
-        XCTAssertTrue(el(app, "shows-screen").waitForExistence(timeout: 10))
-        XCTAssertTrue(el(app, "shows-add").exists)
+        XCTAssertTrue(el(app, "shows-add").waitForExistence(timeout: 10))
         let show = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'show-show_'")).firstMatch
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         show.tap()
-        XCTAssertTrue(el(app, "show-page").waitForExistence(timeout: 10))
-        XCTAssertTrue(el(app, "show-settings").exists)
+        XCTAssertTrue(el(app, "show-settings").waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'episode-'")).firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(el(app, "mini-player").exists)
+        XCTAssertTrue(el(app, "mini-open").exists)
+        #endif
+    }
+
+    /// Search finds a note by a word and a show by its name.
+    func testSearch() {
+        #if !os(macOS)
+        let app = launch(["-open", "search", "-search", "slow miles"])
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'found-note_'")).firstMatch.waitForExistence(timeout: 30))
+        let show = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'found-show_'")).firstMatch
+        XCTAssertTrue(show.exists)
+        show.tap()
+        XCTAssertTrue(el(app, "show-settings").waitForExistence(timeout: 10))
         #endif
     }
 }

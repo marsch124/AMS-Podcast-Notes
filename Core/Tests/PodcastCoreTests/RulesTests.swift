@@ -205,7 +205,7 @@ final class RulesTests: XCTestCase {
     func testSampleIsWhole() {
         let lib = Sample.library()
         XCTAssertEqual(lib.liveShows.count, 4); XCTAssertEqual(lib.liveNotes.count, 6); XCTAssertEqual(lib.queued.count, 3)
-        XCTAssertTrue(lib.liveNotes.contains { $0.language == "sv" && $0.statusLine?.contains("Swedish") == true })
+        XCTAssertTrue(lib.liveNotes.contains { $0.language == "sv" && $0.statusLine?.contains("Sound kept") == true })
         XCTAssertTrue(lib.liveNotes.contains { $0.language == "de" })
         XCTAssertEqual(lib.noteTimes(inEpisode: lib.inProgress[0].id), [1391, 2075])
         for s in Sample.shows { XCTAssertFalse(Sample.feedEpisodes(for: s).isEmpty) }
@@ -216,7 +216,8 @@ final class RulesTests: XCTestCase {
         XCTAssertEqual(Guide.appVersion, ChangeLog.newest.version)
         for p in Guide.parts {
             XCTAssertTrue((2...5).contains(p.lines.count), p.id)
-            for l in p.lines { XCTAssertTrue(l.count <= 90 && l.filter({ $0 == "." }).count <= 1, l) }
+            XCTAssertEqual(p.marks.map(\.n), p.lines.compactMap(\.n), p.id)
+            for l in p.lines { XCTAssertTrue(l.text.count <= 90 && l.text.filter({ $0 == "." }).count <= 1, l.text) }
         }
         XCTAssertFalse(Guide.signs.isEmpty)
     }

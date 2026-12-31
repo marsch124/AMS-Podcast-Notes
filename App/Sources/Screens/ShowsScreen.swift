@@ -1,13 +1,11 @@
 import SwiftUI
 import PodcastCore
 
-/// Shows: his podcasts as compact rows; a tap opens a show's episodes. "+" adds a show; on the iPhone the gear
+/// Shows: his podcasts as compact rows; a tap opens a show's episodes. "+" adds a show; the gear
 /// opens Settings. Pull down to look for new episodes.
 struct ShowsScreen: View {
     @Environment(Store.self) private var store
-    @Environment(Desk.self) private var desk
     @Environment(Feeds.self) private var feeds
-    @Environment(\.horizontalSizeClass) private var width
     @State private var path: [String] = []
     @State private var adding = PictureArgs.sheet("add")
     @State private var openedWanted = false
@@ -38,17 +36,12 @@ struct ShowsScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button { adding = true } label: { Label("Add a show", systemImage: "plus") }.accessibilityIdentifier("shows-add")
                 }
-                // The side bar has Settings itself.
-                if width == .compact {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { desk.showsSettings = true } label: { Image(systemName: "gearshape") }
-                            .accessibilityLabel("Settings").accessibilityIdentifier("shows-settings")
-                    }
-                }
+                #if os(iOS)
+                SettingsButton()
+                #endif
             }
             .sheet(isPresented: $adding) { AddShowSheet().notSavedAlert().testLook() }
         }
-        .miniPlayer()
         .screenID("shows-screen")
         // `-show first` or `-show <id>` opens a show's page for a picture.
         .onChange(of: store.data.shows.items.count, initial: true) { _, _ in
@@ -77,7 +70,7 @@ struct ShowRow: View {
         let list = feeds.episodes(for: show)
         let new = ShowLine.newCount(list, addedAt: show.addedAt) { store.data.episode($0) }
         HStack(spacing: 8) {
-            Artwork(address: show.artwork, seed: show.title, size: 56)
+            Artwork(address: show.artwork, seed: show.title, size: 56, colour: Theme.shows)
             VStack(alignment: .leading, spacing: 1) {
                 Text(show.title).lineLimit(1)
                 if feeds.problem(for: show) != nil {
@@ -123,7 +116,7 @@ struct ShowPage: View {
             Section {
                 Spread {
                     HStack(spacing: 8) {
-                        Artwork(address: show.artwork, size: 52, colour: Theme.shows)
+                        Artwork(address: show.artwork, seed: show.title, size: 72, colour: Theme.shows)
                         VStack(alignment: .leading, spacing: 1) {
                             if !show.author.isEmpty { Text(show.author).lineLimit(1) }
                             Text(count(episodes.count, "episode") + (show.downloadsBySelf ? " · downloads by themselves" : "")).font(.subheadline).foregroundStyle(.secondary)
@@ -312,7 +305,7 @@ struct AddShowSheet: View {
         let inList = store.data.show(f.id) != nil
         let isChosen = chosen.contains { $0.id == f.id }
         return HStack(spacing: 8) {
-            Artwork(address: f.artwork, size: 36, colour: Theme.shows)
+            Artwork(address: f.artwork, seed: f.title, size: 48, colour: Theme.shows)
             VStack(alignment: .leading, spacing: 1) {
                 Text(f.title).lineLimit(1)
                 Text(inList ? "In your list" : isChosen ? "Will be added" : f.author).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)

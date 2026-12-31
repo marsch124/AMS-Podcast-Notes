@@ -1,0 +1,7 @@
+AMS Podcast Notes 0.2: the new look.
+
+1. The small player stands above the tabs. Tap its title: the player opens in the colour of the show's picture. Pull it down to close.
+2. Press Keep in the player, then in the small player on another page. Does it say "Kept" each time?
+3. Open a note. Play, Copy, PARAGON and Episode are at the top now. Share is top right, Remove behind the three dots.
+4. Press the magnifying glass and type a word from a note, then the name of a show.
+5. Settings, How it works: tap a picture to see it bigger.

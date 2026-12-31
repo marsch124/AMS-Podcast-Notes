@@ -58,7 +58,7 @@ public enum Sample {
                  words: "People do not fail at habits, they fail at restarts. Plan the restart: what do you do on the day after you missed one?",
                  summary: "Plan the restart, not only the habit."),
             note(3, miles, s[0], at: 912, pressed: day(-1, hour: 16), .makingWords, lang: "en"),
-            note(4, kvall, k[0], at: 1730, pressed: day(-2, hour: 17), .soundOnly("Sound kept. Swedish words cannot be made on this iPhone."), lang: "sv", own: "Det om att våga börja om. Lyssna igen."),
+            note(4, kvall, k[0], at: 1730, pressed: day(-2, hour: 17), .soundOnly("Sound kept. No words could be made from it."), lang: "sv", own: "Det om att våga börja om. Lyssna igen."),
             note(5, werkbank, w[0], at: 640, pressed: day(-3, hour: 18), lang: "de",
                  words: "Ein gutes Werkzeug kauft man einmal. Ein billiges kauft man dreimal und ärgert sich jedes Mal.",
                  summary: "Gutes Werkzeug kauft man nur einmal.", comment: "Für den neuen Hobel merken."),

@@ -40,7 +40,6 @@ struct QueueScreen: View {
             
             .navigationTitle("Queue")
         }
-        .miniPlayer()
         .screenID("queue-screen")
     }
 
@@ -50,7 +49,7 @@ struct QueueScreen: View {
         let show = store.data.show(e.showID)
         return Button { play(e) } label: {
             HStack(spacing: 8) {
-                Artwork(address: show?.artwork ?? "", seed: show?.title ?? "", size: 48)
+                Artwork(address: show?.artwork ?? "", seed: show?.title ?? "", size: 48, colour: Theme.shows)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(e.title).lineLimit(2)
                     Text([show?.title ?? "", e.position > 0 && e.duration > e.position ? TimeText.length(left(e)) + " left" : e.duration > 0 ? TimeText.length(e.duration) : ""]

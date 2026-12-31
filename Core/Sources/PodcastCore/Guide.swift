@@ -1,44 +1,67 @@
 import Foundation
 
-// "How it works" as data, so a test can check it (one short sentence per line, 2–5 lines a part). A line describes
+// "How it works" as data, so a test can check it (one picture and 2 to 5 short sentences a part). A line describes
 // only what is on a screen in this version.
 public enum Guide {
-    public static let appVersion = "0.1"
+    public static let appVersion = "0.2"
     public struct Sign: Sendable, Equatable, Identifiable { public let id, symbol: String; public let paint: Paint.Pair; public let name, meaning: String }
-    public struct Part: Sendable, Equatable, Identifiable { public let id, title, symbol: String; public let paint: Paint.Pair; public let lines: [String] }
+    /// A numbered circle on a picture, in points of the picture.
+    public struct Mark: Sendable, Equatable { public let n: Int; public let x, y: Double }
+    /// One short sentence; `n` when it belongs to a numbered circle.
+    public struct Line: Sendable, Equatable, Hashable { public let n: Int?; public let text: String }
+    /// `picture`: the set "guide-<picture>" in Guide.xcassets (day and night), made by Tools/guide-pictures.py.
+    public struct Part: Sendable, Equatable, Identifiable {
+        public let id, title, symbol: String; public let paint: Paint.Pair; public let picture: String?; public let marks: [Mark]; public let lines: [Line]
+    }
+    private static func l(_ text: String) -> Line { Line(n: nil, text: text) }
+    private static func n(_ n: Int, _ text: String) -> Line { Line(n: n, text: text) }
 
     public static let parts: [Part] = [
-        Part(id: "listen", title: "Listen", symbol: "play.circle.fill", paint: Paint.listen, lines: [
-            "Tap an episode under Shows; it plays here and carries on where you stopped.",
-            "Speed, Sleep and Queue are the three small buttons at the foot.",
-            "Drag the time line to go to another place in the episode.",
+        Part(id: "keep", title: "Keep a note", symbol: "bookmark.fill", paint: Paint.keep, picture: nil, marks: [], lines: [
+            l("Press Keep, triple press the AirPods, or press back on the Garmin."),
+            l("The note holds 30 seconds before the press and 15 after."),
+            l("A voice says “Kept”, then you can say a comment of your own."),
+            l("Say nothing and the podcast carries on by itself."),
+            l("Settings, How to press, shows every way to do it."),
         ]),
-        Part(id: "keep", title: "Keep a note", symbol: "bookmark.fill", paint: Paint.keep, lines: [
-            "Press Keep, triple press the AirPods, or press back on the Garmin.",
-            "The note holds 30 seconds before the press and 15 after.",
-            "A voice says “Kept”, then you can say a comment of your own.",
-            "Say nothing and the podcast carries on by itself.",
-            "Settings, How to press, shows every way to do it.",
+        Part(id: "small", title: "The small player", symbol: "play.rectangle.fill", paint: Paint.listen, picture: "small", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0), Mark(n: 3, x: 0, y: 0)], lines: [
+            n(1, "Tap the title to open the player."),
+            n(2, "Play or pause."),
+            n(3, "Keep the last half minute from any page."),
         ]),
-        Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, lines: [
-            "Your notes stand under their episode, the newest episode first.",
-            "Search finds a word in any note, show or episode.",
-            "The words come a little after the press.",
+        Part(id: "player", title: "The player", symbol: "play.circle.fill", paint: Paint.listen, picture: "player", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0), Mark(n: 3, x: 0, y: 0)], lines: [
+            n(1, "Drag the line to move; a gold bar shows where you kept a note."),
+            n(2, "Keep is the main button."),
+            n(3, "Speed, sleep timer and queue."),
+            l("Pull the page down to close it; the podcast plays on."),
         ]),
-        Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, lines: [
-            "The top line sums the note up; the words stand below it.",
-            "Play this bit again plays the kept part.",
-            "Write your own words under it, or copy, share or send it to PARAGON.",
+        Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0)], lines: [
+            n(1, "Notes stand under their episode, the newest first."),
+            n(2, "A tap opens the note."),
+            l("The words come a little after the press."),
         ]),
-        Part(id: "shows", title: "Shows and queue", symbol: "square.grid.2x2.fill", paint: Paint.shows, lines: [
-            "Press + to add a show by its name.",
-            "New episodes download by themselves on Wi-Fi.",
-            "Swipe or hold an episode to put it in the queue.",
-            "Hold the three lines in the queue and drag to change the order.",
+        Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, picture: "note", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0), Mark(n: 3, x: 0, y: 0)], lines: [
+            n(1, "One line sums the note up."),
+            n(2, "Hear the bit again, copy it, send it to PARAGON, or open the episode."),
+            n(3, "Share, and Remove behind the three dots."),
         ]),
-        Part(id: "mac", title: "On the Mac", symbol: "laptopcomputer", paint: Paint.settings, lines: [
-            "The Mac shows, searches and plays your notes; they come through iCloud.",
-            "Listening is on the iPhone.",
+        Part(id: "shows", title: "Shows and episodes", symbol: "square.stack.fill", paint: Paint.shows, picture: "shows", marks: [Mark(n: 1, x: 0, y: 0), Mark(n: 2, x: 0, y: 0)], lines: [
+            n(1, "Press + to add a show by its name."),
+            n(2, "Tap a show, then an episode, and it plays."),
+            l("Swipe or hold an episode to put it in the queue."),
+            l("New episodes download by themselves on Wi-Fi."),
+        ]),
+        Part(id: "queue", title: "Queue", symbol: "list.bullet", paint: Paint.shows, picture: "queue", marks: [Mark(n: 1, x: 0, y: 0)], lines: [
+            n(1, "Hold the three lines and drag to change the order."),
+            l("Tap an episode to play it now; swipe to take it out."),
+        ]),
+        Part(id: "search", title: "Search", symbol: "magnifyingglass", paint: Paint.notes, picture: "search", marks: [], lines: [
+            l("The magnifying glass finds any word in your notes."),
+            l("It also finds your shows by name."),
+        ]),
+        Part(id: "mac", title: "On the Mac", symbol: "laptopcomputer", paint: Paint.settings, picture: "mac", marks: [], lines: [
+            l("The Mac shows, searches and plays your notes; they come through iCloud."),
+            l("Listening is on the iPhone and iPad."),
         ]),
     ]
     public static let signs: [Sign] = [
@@ -50,6 +73,7 @@ public enum Guide {
         Sign(id: "played", symbol: "checkmark", paint: Paint.shows, name: "Tick", meaning: "Played"),
         Sign(id: "drag", symbol: "line.3.horizontal", paint: Paint.shows, name: "Three lines", meaning: "Hold and drag to change the order"),
         Sign(id: "blue", symbol: "play.fill", paint: Paint.listen, name: "Blue title or button", meaning: "In the player now, or plays sound"),
+        Sign(id: "cover", symbol: "photo.fill", paint: Paint.listen, name: "Colour of the player", meaning: "Comes from the show’s picture; it has no other meaning"),
         Sign(id: "moon", symbol: "moon.fill", paint: Paint.shows, name: "Moon", meaning: "Sleep timer: the podcast stops by itself"),
         Sign(id: "alarm", symbol: "exclamationmark.triangle.fill", paint: Paint.alarm, name: "Red triangle", meaning: "Something did not work; the words beside it say what"),
     ]

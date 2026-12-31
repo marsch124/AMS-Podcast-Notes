@@ -8,12 +8,13 @@ import AppKit
 #endif
 
 // Small things several pages share: a show's picture, the small heading of a section, the chip, the marks of an
-// episode, the mini player above the tab bar, and the launch arguments that open a page for a picture.
+// episode, and the launch arguments that open a page for a picture.
 
 /// A show's picture as a rounded square. Without one (and always with `-sample`: no network): a microphone on the part's colour.
 struct Artwork: View {
     var address: String = ""
     var url: URL? = nil
+    /// The show's name, for the invented covers of `-sample`.
     var seed: String = ""
     var size: CGFloat
     var colour: Color = Theme.listen
@@ -34,10 +35,12 @@ struct Artwork: View {
         .clipShape(RoundedRectangle(cornerRadius: size * 0.18, style: .continuous))
         .accessibilityHidden(true)
     }
+    /// Pictures with invented data show an invented cover.
+    private var invented: Bool { Store.isSample && !seed.isEmpty }
     private var blank: some View {
         ZStack {
-            Rectangle().fill((seed.isEmpty ? colour : Cover.colour(seed)).gradient)
-            Image(systemName: seed.isEmpty ? "mic.fill" : Cover.symbol(seed)).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+            Rectangle().fill((invented ? Cover.colour(seed) : colour).gradient)
+            Image(systemName: invented ? Cover.symbol(seed) : "mic.fill").font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
         }
     }
 }
@@ -58,6 +61,20 @@ actor Pictures {
         running[url] = nil
         if let image { kept.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height) }
         return image
+    }
+    /// The colour the player takes from this picture; nil while there is no picture.
+    func tone(_ url: URL) async -> CoverTone.RGB? {
+        guard let image = await get(url) else { return nil }
+        let side = 40
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = bytes.withUnsafeMutableBytes { raw -> Bool in
+            guard let c = CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            c.interpolationQuality = .medium
+            c.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+            return true
+        }
+        return drawn ? CoverTone.pick(bytes) : nil
     }
     private static func fetch(_ url: URL) async -> CGImage? {
         for wait in [0.0, 2, 8] {
@@ -82,36 +99,6 @@ struct SmallHeading: View {
     var body: some View {
         Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink(colour, scheme)).textCase(nil).accessibilityAddTraits(.isHeader)
     }
-}
-
-/// A chip: a small symbol and a few words on a light wash of its colour. The look of `SoftButton`, for menus too.
-struct Chip: View {
-    var text: String
-    var symbol: String
-    var colour: Color
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        HStack(spacing: 5) { Image(systemName: symbol); Text(text).monospacedDigit() }
-            .font(.body.weight(.medium)).lineLimit(1)
-            .foregroundStyle(Theme.ink(colour, scheme))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(Theme.wash(colour, scheme), in: Capsule())
-            .contentShape(Rectangle().inset(by: -6))
-    }
-}
-
-/// A small button in full colour (the Keep of the mini player): about 28 points high, only as wide as its words.
-struct SmallFullButton: ButtonStyle {
-    var colour: Color
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.labelStyle(SmallFullLabel()).font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(.white)
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(colour, in: Capsule()).opacity(configuration.isPressed ? 0.6 : 1)
-            .contentShape(Rectangle().inset(by: -6))
-    }
-}
-private struct SmallFullLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View { HStack(spacing: 4) { configuration.icon; configuration.title } }
 }
 
 /// A plain grey line with the red warning mark: something really did not work.
@@ -172,7 +159,7 @@ enum Clipboard {
     }
 }
 
-/// Launch arguments for pictures, on invented data only (`-sample`). See Docs/SCREENS-FACTS.md.
+/// Launch arguments for pictures, on invented data only (`-sample`)..
 @MainActor
 enum PictureArgs {
     private static var started = false
@@ -195,76 +182,13 @@ extension View {
         return self
         #endif
     }
-    /// The mini player above the tab bar, while something is loaded in the player. iPhone and iPad only.
-    @ViewBuilder func miniPlayer() -> some View {
-        #if os(iOS)
-        modifier(WideMiniPlayer())
-        #else
-        self
-        #endif
-    }
 }
 
-#if os(iOS)
-/// iPhone: the glass above the tab bar holds the small player. iPad keeps the bar at the foot.
-private struct WideMiniPlayer: ViewModifier {
-    @Environment(\.horizontalSizeClass) private var width
-    func body(content: Content) -> some View {
-        if width == .compact { content } else { content.safeAreaInset(edge: .bottom, spacing: 0) { MiniPlayerBar() } }
-    }
+/// Invented covers for the sample shows, each with a colour of its own.
+enum Cover {
+    private static let all: [(String, Color, String)] = [("Morning", Color(hex: "C27A1A"), "sun.horizon.fill"), ("Miles", Color(hex: "2F62C9"), "figure.run"),
+                                                         ("Kväll", Color(hex: "6A45B8"), "moon.stars.fill"), ("Werk", Color(hex: "3C7A3A"), "hammer.fill")]
+    static func colour(_ title: String) -> Color { all.first { title.contains($0.0) }?.1 ?? Color(hex: "4B4FBF") }
+    static func symbol(_ title: String) -> String { all.first { title.contains($0.0) }?.2 ?? "mic.fill" }
 }
-#endif
-
-/// What is playing, on Notes, Shows and Queue: the title (a tap opens Listen), play or pause, and a small gold Keep.
-struct MiniPlayerBar: View {
-    @Environment(Player.self) private var player
-    @Environment(Desk.self) private var desk
-    @Environment(\.colorScheme) private var scheme
-    @State private var said: String?
-    @State private var round = 0
-
-    var body: some View {
-        if let now = player.current {
-            HStack(spacing: 8) {
-                Button { desk.part = .listen } label: {
-                    HStack(spacing: 8) {
-                        Artwork(url: now.artwork, size: 32)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(now.episode.title).font(.subheadline.weight(.medium)).lineLimit(1)
-                            if let said {
-                                Label(said, systemImage: "bookmark.fill").labelStyle(.titleAndIcon).font(.caption.weight(.semibold))
-                                    .foregroundStyle(Theme.ink(Theme.keep, scheme)).lineLimit(1).accessibilityIdentifier("mini-kept")
-                            } else {
-                                Text(now.show.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Open the player: \(now.episode.title)").accessibilityIdentifier("mini-open")
-                Button { player.toggle() } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title3).frame(width: 36, height: 30).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(Theme.ink(Theme.listen, scheme))
-                .accessibilityLabel(player.isPlaying ? "Pause" : "Play").accessibilityIdentifier("mini-play")
-                Button {
-                    player.keep(from: .button)
-                    if let m = player.lastKeepMessage { flash(m) }
-                } label: { Label("Keep", systemImage: "bookmark.fill") }
-                    .buttonStyle(SmallFullButton(colour: Theme.keep)).fixedSize().accessibilityIdentifier("mini-keep")
-            }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(.bar)
-            .overlay(alignment: .top) { Divider() }
-            .accessibilityElement(children: .contain).accessibilityIdentifier("mini-player")
-            .onAppear { PictureArgs.apply(player) }
-            .onChange(of: player.lastKeepMessage) { _, new in if let new { flash(new) } }
-        }
-    }
-    private func flash(_ text: String) {
-        said = text; round += 1
-        let mine = round
-        Task { try? await Task.sleep(for: .seconds(4)); if mine == round { said = nil } }
-    }
-}
+extension Color { init(_ c: CoverTone.RGB) { self.init(red: c.r, green: c.g, blue: c.b) } }

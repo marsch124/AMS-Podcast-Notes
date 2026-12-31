@@ -1,0 +1,6 @@
+AMS Podcast Notes 0.2: the new look on the Mac.
+
+1. Your notes are on the left, the open note on the right.
+2. Search above the list for a word from a note.
+3. Settings is a window of its own now: Command and comma.
+4. Settings, How it works: click a picture to see it bigger.

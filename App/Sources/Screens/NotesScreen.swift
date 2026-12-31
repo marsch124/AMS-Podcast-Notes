@@ -1,8 +1,8 @@
 import SwiftUI
 import PodcastCore
 
-/// Notes: every kept note under its episode, with a search field on top. iPhone: a tap opens the note.
-/// iPad and Mac: the list on the left, the note on the right.
+/// Notes: every kept note under its episode. iPhone: a tap opens the note. iPad and Mac: the list on the left, the
+/// note on the right. Search is a tab of its own on iPhone and iPad, and stands above the list on the Mac.
 struct NotesScreen: View {
     @Environment(Store.self) private var store
     @Environment(Desk.self) private var desk
@@ -36,30 +36,45 @@ struct NotesScreen: View {
     private var narrow: some View {
         NavigationStack(path: $path) {
             list.navigationTitle("Notes")
-                .toolbar { ToolbarItem(placement: .primaryAction) { Button { desk.showsSettings = true } label: { Image(systemName: "gearshape") }.accessibilityLabel("Settings") } }
+                #if os(iOS)
+                .toolbar { SettingsButton() }
+                #endif
                 .navigationDestination(for: String.self) { id in NoteScreen(noteID: id) { path.removeAll() } }
         }
-        .miniPlayer()
     }
 
     private var wide: some View {
-        NavigationStack {
-            HStack(spacing: 0) {
-                list.frame(width: 340)
-                Divider()
-                Group {
-                    if let id = chosen ?? groups.first?.notes.first?.id, store.data.note(id) != nil {
-                        NoteScreen(noteID: id, titled: false) { chosen = nil }.id(id)
-                    } else {
-                        Text(store.data.liveNotes.isEmpty ? "No notes yet" : "Choose a note on the left").foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.page).accessibilityIdentifier("note-none")
-                    }
+        NavigationSplitView {
+            list.navigationTitle("Notes")
+                #if os(macOS)
+                .searchable(text: $query, placement: .sidebar, prompt: "Search your notes")
+                .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 440)
+                .safeAreaInset(edge: .bottom) {
+                    Label("Listening is on the iPhone", systemImage: "iphone").font(.subheadline).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
+                        .accessibilityIdentifier("mac-listening-line")
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #else
+                .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
+                .toolbar { SettingsButton() }
+                #endif
+        } detail: {
+            NavigationStack {
+                if let id = shownID, store.data.note(id) != nil {
+                    NoteScreen(noteID: id) { chosen = nil }.id(id)
+                } else {
+                    ContentUnavailableView(store.data.liveNotes.isEmpty ? "No notes yet" : "Choose a note", systemImage: Part.notes.symbol)
+                        .accessibilityIdentifier("note-none")
+                }
             }
-            .navigationTitle("Notes").inlineTitle()
         }
-        .miniPlayer()
+        .navigationSplitViewStyle(.balanced)
+    }
+    /// The note on the right: the chosen one while the list shows it, else the first of the list.
+    private var shownID: String? {
+        let ids = groups.flatMap(\.notes).map(\.id)
+        if let chosen, ids.contains(chosen) { return chosen }
+        return ids.first
     }
 
     private func openWanted() {
@@ -80,8 +95,7 @@ struct NotesScreen: View {
     private var list: some View {
         let all = store.data.liveNotes
         let shown = groups
-        let found = shown.reduce(0) { $0 + $1.notes.count }
-        return List {
+        return List(selection: isWide ? Binding(get: { shownID }, set: { if let id = $0 { chosen = id } }) : .constant(nil)) {
             StorageBanner().listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             if all.isEmpty {
                 empty
@@ -93,39 +107,16 @@ struct NotesScreen: View {
                     ForEach(group.notes) { note in row(note) }
                 } header: {
                     HStack(spacing: 10) {
-                    Artwork(seed: group.showTitle, size: 36)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(group.episodeTitle).font(.headline).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(1).accessibilityAddTraits(.isHeader)
-                        Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).quietDetail().lineLimit(1)
-                    }
+                        Artwork(address: store.data.show(group.showID)?.artwork ?? "", seed: group.showTitle, size: 36, colour: Theme.shows)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(group.episodeTitle).font(.headline).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(1).accessibilityAddTraits(.isHeader)
+                            Text("\(group.showTitle) · \(count(group.notes.count, "note"))").font(.subheadline).quietDetail().lineLimit(1)
+                        }
                     }
                     .textCase(nil).accessibilityIdentifier("notes-group-\(group.id)")
                 }
             }
         }
-        
-        .safeAreaInset(edge: .top, spacing: 0) { if !all.isEmpty, isWide { searchBar(found: found, total: all.count) } }
-    }
-
-    private func searchBar(found: Int, total: Int) -> some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Search your notes", text: $query).textFieldStyle(.plain).autocorrectionDisabled().accessibilityIdentifier("notes-search")
-                if !query.isEmpty {
-                    Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear the search").accessibilityIdentifier("notes-search-clear")
-                }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(.quaternary.opacity(0.7), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            if !query.trimmed.isEmpty {
-                Text(SearchCount.text(found: found, total: total)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                    .fixedSize().accessibilityIdentifier("notes-count")
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(.bar)
     }
 
     @ViewBuilder private func row(_ note: Note) -> some View {
@@ -140,12 +131,7 @@ struct NotesScreen: View {
         }
         .contentShape(Rectangle())
         if isWide {
-            let isChosen = (chosen ?? groups.first?.notes.first?.id) == note.id
-            Button { chosen = note.id } label: { words }
-                .buttonStyle(.plain)
-                .listRowBackground(isChosen ? Theme.wash(Theme.notes, scheme) : nil)
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
-                .accessibilityIdentifier("note-\(note.id)")
+            words.tag(note.id).accessibilityIdentifier("note-\(note.id)")
         } else {
             NavigationLink(value: note.id) { words }.accessibilityIdentifier("note-\(note.id)")
         }
@@ -174,7 +160,7 @@ struct NoteStatus: View {
         if case .failed = note.state {
             ProblemLine(text: text, id: "note-status-\(note.id)")
         } else {
-            Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("note-status-\(note.id)")
         }
     }

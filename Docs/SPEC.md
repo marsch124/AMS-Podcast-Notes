@@ -1,6 +1,6 @@
 # AMS Podcast Notes — specification
 
-Version 0.1. Every word on every page: `SCREENS-FACTS.md`; every mark and colour: `SIGNS-FACTS.md`; the code's inner contract: `INTERFACES.md`.
+Version 0.2. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
 
 ## Data
 - One shared file, `library.json` (format 1), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
@@ -25,7 +25,7 @@ Version 0.1. Every word on every page: `SCREENS-FACTS.md`; every mark and colour
 - Feeds: RSS 2.0 with iTunes tags. An episode without sound is left out. https is asked first; http only for an address given as http.
 
 ## The press
-- What keeps a note: the Keep button (Listen, small player), the "previous track" command (AirPods triple press, Garmin back, car back), the bookmark command, and one intent used by the Lock Screen / Control Centre control, Siri and the Action button.
+- What keeps a note: the Keep button (player, small player), the "previous track" command (AirPods triple press, Garmin back, car back), the bookmark command, and one intent used by the Lock Screen / Control Centre control, Siri and the Action button.
 - What does not: "next track" (AirPods double press, Garmin skip) jumps 30 seconds ahead. The skip buttons are 15 back and 30 ahead.
 - Order: the note is saved first; the podcast gets quieter and a voice says "Kept"; the podcast pauses and listens for a spoken comment (ends after about 2 seconds of silence, after about 3 seconds when nothing is said, at most 30 seconds); it carries on where it paused.
 - Two presses within 5 seconds are one note. A press during the comment ends the comment.
@@ -45,5 +45,18 @@ Version 0.1. Every word on every page: `SCREENS-FACTS.md`; every mark and colour
 - Downloads by themselves only on Wi-Fi: the newest episode of a new show, then up to the number in Settings of newer ones. A tap on Download also uses the mobile network. Played files go after a day.
 - Feeds are read at the start, on pull-down and at most every few hours. Search uses Apple's podcast directory.
 
-## Not in 0.1
+## The pages (0.2, after Apple's guidelines)
+- iPhone and iPad: Apple's tab bar with Notes, Shows, Queue and Search. The bar gets smaller when he scrolls down (iPhone). Settings opens on top from the gear on Notes and Shows.
+- Small player: in Apple's place above the tab bar, on every page. Cover, title, time left; Pause and Keep. For four seconds after a press it says what the press did; while the podcast listens it says "Say your comment, or wait"; when the episode cannot play it says so. With nothing loaded: "Nothing is playing".
+- Player: a page on top, opened from the small player, by "Episode" on a note, or by `-open listen`. Cover, title, time line with gold bars, 15 back / play / 30 ahead, Keep (gold, the one main button), one line, then Speed, Sleep and Queue on one piece of glass. The largest cover that leaves everything on the screen is used; with very large text the page scrolls. The line under Keep shows, in this order: a real problem, "Say your comment", what the press did, the other way to press.
+- Its colour comes from the cover: the strongest colour, darkened until white words can be read on it (at most 0.24 light), never teal (moved to blue); a cover without colour gives a calm grey-blue. It carries no meaning.
+- Notes: by episode, with the show's cover. iPad: the list and the open note side by side. Mac: the same, with the search field above the list; Settings is a window of its own (Command and comma).
+- One note: the episode, the one line, then Play, Copy, PARAGON and Episode (not on the Mac); the words, his comment, his own words. Share is at the top right, Remove behind the three dots.
+- Search: every word typed must be in a note (as under Rules), or in a show's name or author.
+- How it works: pictures of the real pages by day and night with invented data, made by `Tools/guide-pictures.py`; a tap opens one bigger.
+
+## Not yet there
 - No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
+
+## Start words for pictures and tests (all need `-sample`; on the Mac joined, `-note:first`)
+`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits` · `-playing` · `-kept` · `-sheet add|showsettings|words|speed` · `-look light|dark` · `-empty`.
