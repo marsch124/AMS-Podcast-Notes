@@ -61,6 +61,8 @@ enum Sound {
         }
     }
     /// The name of the AirPlay speaker the sound goes to; nil otherwise.
+    /// What is connected by wire or Bluetooth: "AirPods Pro"; nil = the device's own speaker.
+    static var headphonesName: String? { session.currentRoute.outputs.first { [.headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio, .carAudio].contains($0.portType) }?.portName }
     static var speakerName: String? { session.currentRoute.outputs.first { $0.portType == .airPlay }?.portName }
     /// Headphones, a headset, the car: sound that only he hears. (Not the iPhone's own loudspeaker.)
     static var isPrivate: Bool {

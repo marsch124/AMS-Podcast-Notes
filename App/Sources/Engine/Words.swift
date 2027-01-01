@@ -97,6 +97,20 @@ enum Words {
         return failed ? .failed : .cannot(language: languages.first ?? "")
     }
 
+    /// Which of these languages can be made into words here: now, once Apple's pack has come, or not at all.
+    static func ready(_ languages: [String]) async -> (here: [String], later: [String], never: [String]) {
+        var here: [String] = [], later: [String] = [], never: [String] = []
+        let big = SpeechTranscriber.isAvailable ? await SpeechTranscriber.installedLocales : [], small = await DictationTranscriber.installedLocales
+        for l in languages {
+            let locale = Locale(identifier: WordsLanguage.locale(l)), code = locale.language.languageCode
+            if (big + small).contains(where: { $0.language.languageCode == code }) { here.append(l); continue }
+            var known = SpeechTranscriber.isAvailable ? await SpeechTranscriber.supportedLocale(equivalentTo: locale)?.language.languageCode == code : false
+            if !known { known = await DictationTranscriber.supportedLocale(equivalentTo: locale)?.language.languageCode == code }
+            if known { later.append(l) } else if SFSpeechRecognizer(locale: locale)?.supportsOnDeviceRecognition == true { here.append(l) } else { never.append(l) }
+        }
+        return (here, later, never)
+    }
+
     private static func hear(_ file: URL, language: String, names: [String], gettingReady: @escaping @Sendable (String) -> Void) async -> Heard {
         let locale = Locale(identifier: WordsLanguage.locale(language))
         var failed = false

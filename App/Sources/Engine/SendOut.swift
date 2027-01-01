@@ -24,7 +24,7 @@ final class SendOut {
     private(set) var handing = false
     private(set) var handedLine: String?
 
-    private static let handedKey = "paragonHandedOver", folderKey = "obsidianFolder"
+    private nonisolated static let handedKey = "paragonHandedOver", folderKey = "obsidianFolder"
     @ObservationIgnored private var later: Task<Void, Never>?
     @ObservationIgnored private var writing = false
     /// One after the other, off the screen's thread: a folder in iCloud or on a network can be slow.

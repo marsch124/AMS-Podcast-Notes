@@ -36,7 +36,7 @@ final class Clips: NSObject, AVAudioPlayerDelegate {
 
     /// Where the note's sound bit lies; nil when the note has none (yet) or the folder is not known yet.
     func url(for note: Note) -> URL? {
-        guard !note.clipFile.isEmpty, let dir = store.clipsFolder else { return nil }
+        guard note.hasSound, let dir = store.clipsFolder else { return nil }
         return dir.appendingPathComponent(note.clipFile)
     }
     /// Where the sound of the note's spoken comment lies (whether or not there is one).
@@ -63,11 +63,11 @@ final class Clips: NSObject, AVAudioPlayerDelegate {
     /// Plays the note's sound bit — and after it his spoken comment, when no words could be made of that.
     func play(_ note: Note) { play(note, from: nil) }
     private func play(_ note: Note, from time: Double?) {
-        guard !Engine.isQuiet else { playingNoteID = note.clipFile.isEmpty ? nil : note.id; return }
+        guard !Engine.isQuiet else { playingNoteID = note.hasSound ? note.id : nil; return }
         let comment = note.comment == NoteWords.commentAsSound ? commentURL(for: note) : nil
         if let clip = url(for: note) { start(note.id, clip, then: comment, isComment: false, part: (time ?? note.clipPart?.from ?? 0, note.clipPart?.to)) }
         else if let comment { start(note.id, comment, then: nil, isComment: true) }
-        else { stop(); problem = note.statusLine ?? "This note has no sound." }
+        else { stop(); problem = note.soundGoneAt != nil ? "The sound was removed after a year." : note.statusLine ?? "This note has no sound." }
     }
     /// Plays only what he said right after the press.
     func playComment(_ note: Note) {

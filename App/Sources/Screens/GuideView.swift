@@ -4,6 +4,7 @@ import PodcastCore
 /// "How it works": one group per part with a picture of the real page and a few one-sentence lines, then "Signs in
 /// this app". The words are in PodcastCore.
 struct GuideView: View {
+    @Environment(Store.self) private var store
     @State private var bigger: Guide.Part?
     var body: some View {
         Form {
@@ -28,7 +29,7 @@ struct GuideView: View {
                     }
                     .accessibilityElement(children: .combine).accessibilityIdentifier("guide-sign-\(sign.id)")
                 }
-            } header: { PartHeading(text: "Signs in this app", symbol: "signpost.right.fill", colour: Theme.settings) }
+            } header: { PartHeading(text: "Signs in this app", symbol: "signpost.right.fill", colour: Theme.settings) } footer: { if !store.data.settings.colours.isEmpty { Text("You chose your own colours. The names here are those of the first ones.") } }
         }
         .formStyle(.grouped).navigationTitle("How it works").inlineTitle().screenID("guide-screen")
         .sheet(item: $bigger) { GuideViewer(part: $0).testLook() }

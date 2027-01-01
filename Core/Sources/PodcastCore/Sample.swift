@@ -6,7 +6,11 @@ public enum Sample {
     public static let miles = Show(title: "Slow Miles Club", author: "Ines Varga", feed: "https://feeds.example.com/slow-miles", language: "en", now: day(-30))
     public static let kvall = Show(title: "Kvällsbänken", author: "Studio Björkvik", feed: "https://feeds.example.com/kvallsbanken", language: "sv-SE", now: day(-25))
     public static let werkbank = Show(title: "Werkbank am Abend", author: "Radio Lindenhof", feed: "https://feeds.example.com/werkbank", language: "de", downloadsBySelf: false, now: day(-20))
-    public static let shows = [morning, miles, kvall, werkbank]
+    /// Added long ago and never played: for "Not played for months".
+    public static let coast = Show(title: "Letters from the Coast", author: "Marlow Finch", feed: "https://feeds.example.com/coast-letters", language: "en", downloadsBySelf: false, now: day(-150))
+    public static let shows: [Show] = [(morning, "News"), (miles, "Training"), (kvall, "Evening"), (werkbank, "Evening"), (coast, "")].map { s, g in
+        var s = s; s.group = g; s.tells = s.id == morning.id; if s.id == coast.id { s.playedUpTo = day(-20) }; return s
+    }
 
     /// A fixed "now" so that pictures look the same every time: 30 Dec 2026, 07:30 UTC.
     public static let now = Date(timeIntervalSince1970: 1_798_615_800)
@@ -23,6 +27,7 @@ public enum Sample {
             ep(48, "Why small routines stick", 1, 42, "A desk, a kettle and ten minutes: why the smallest habits are the ones that last."),
             ep(47, "The two-minute rule, tested", 8, 38, "We tried it for a month. What worked, and what quietly fell away."),
             ep(46, "A calendar with nothing in it", 15, 45, "On leaving room, and why an empty morning is not a wasted one."),
+            ep(45, "The list that got shorter", 22, 36, "Four people cut their lists in half. Nobody missed the rest."),
         ]
         case miles.id: return [
             ep(21, "Easy days, honestly easy", 2, 55, "Most of us run the slow runs too fast. A coach explains how slow is slow."),
@@ -31,6 +36,14 @@ public enum Sample {
         case kvall.id: return [
             ep(12, "Att börja om efter femtio", 3, 47, "Tre samtal om att byta spår mitt i livet."),
             ep(11, "Tystnaden i verkstaden", 10, 39, "Om hantverk, tålamod och att lyssna på materialet."),
+            ep(10, "Brev som aldrig skickades", 17, 41, "Om det vi skriver för att förstå oss själva."),
+            ep(9, "Den långa vägen hem", 24, 44, "En promenad genom fem byar."),
+        ]
+        case coast.id: return [
+            ep(33, "The lighthouse that moved", 12, 29, "A village, a cliff and a very slow crane."),
+            ep(32, "Salt on the window", 42, 31, "A winter in a house by the water."),
+            ep(31, "What the ferry carries", 73, 27, "Bread, letters and one piano."),
+            ep(30, "The last net maker", 104, 33, "A craft with one pupil left."),
         ]
         default: return [
             ep(7, "Warum gutes Werkzeug Zeit spart", 4, 51, "Ein Gespräch über Hobel, Geduld und den Preis billiger Dinge."),

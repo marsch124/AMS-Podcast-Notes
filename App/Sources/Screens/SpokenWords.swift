@@ -14,7 +14,7 @@ struct SpokenWords: View {
         let words = note.timedWords, playing = clips.isPlaying(note) && !clips.isPlayingComment
         TimelineView(.animation(minimumInterval: 0.1, paused: !playing || words == nil || Engine.isQuiet)) { _ in
             let lit = playing ? words.flatMap { w in clips.time.flatMap { TimedWord.index(at: $0, in: w) } } : nil
-            WordsText(text: note.shownWords, taps: words != nil && !note.clipFile.isEmpty, names: names, lit: lit).equatable()
+            WordsText(text: note.shownWords, taps: words != nil && note.hasSound, names: names, lit: lit).equatable()
         }
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == WordsText.scheme, let i = Int(url.host() ?? ""), let words, words.indices.contains(i) else { return .systemAction }

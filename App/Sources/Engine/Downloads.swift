@@ -223,7 +223,7 @@ final class Downloads {
     /// After a feed was read: the newest episodes he has not played come by themselves (Settings says how many).
     func fetchBySelf(show: Show, episodes: [FeedEpisode]) {
         guard Engine.plays, show.downloadsBySelf else { return }
-        let played = Set(store.data.episodes.live.filter { $0.showID == show.id && $0.played }.map(\.id))
+        let played = Set(store.data.episodes.live.filter { $0.showID == show.id && $0.played }.map(\.id) + episodes.filter { store.data.isPlayed($0) }.map(\.id))
         for e in AutoDownloads.wanted(episodes, played: played, addedAt: show.addedAt, count: store.data.settings.downloadsPerShow) {
             switch states[e.id] ?? .none {
             case .none, .failed: fetch(id: e.id, audio: e.audio, auto: true, small: MobileDownloads.small.allows(bytes: e.bytes, duration: e.duration, isVideo: e.isVideo))

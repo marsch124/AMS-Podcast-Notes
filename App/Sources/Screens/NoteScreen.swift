@@ -74,7 +74,7 @@ struct NoteScreen: View {
                 Menu {
                     Button("Change the title", systemImage: "textformat") { desk.writing = NoteWriting(id: note.id, what: .title) }.accessibilityIdentifier("note-title-edit")
                     #if os(iOS)
-                    if canChange(note), !note.clipFile.isEmpty {
+                    if canChange(note), note.hasSound {
                         Button("Make the words again", systemImage: "arrow.clockwise") { if note.fixedWords.trimmed.isEmpty { noteMaker.makeAgain(note.id) } else { asksAgain = true } }.accessibilityIdentifier("note-again")
                     }
                     #endif
@@ -111,7 +111,7 @@ struct NoteScreen: View {
     /// Under the words: what a tap does, and where the words come from.
     private func wordsLine(_ note: Note) -> String {
         var lines: [String] = []
-        if note.timedWords != nil, !note.clipFile.isEmpty { lines.append("Tap a word to hear it from there.") }
+        if note.timedWords != nil, note.hasSound { lines.append("Tap a word to hear it from there.") }
         if note.fromShow { lines.append("From the show’s own transcript.") }
         if !note.fixedWords.trimmed.isEmpty { lines.append("Corrected by you.") }
         return lines.joined(separator: " ")
@@ -133,7 +133,7 @@ struct NoteScreen: View {
     // MARK: The top of the page
 
     private func head(_ note: Note) -> some View {
-        let playing = clips.isPlaying(note) && !clips.isPlayingComment, has = !note.clipFile.isEmpty
+        let playing = clips.isPlaying(note) && !clips.isPlayingComment, has = note.hasSound
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Artwork(address: store.data.show(note.showID)?.artwork ?? "", seed: note.showTitle, size: 52, colour: Theme.shows)
@@ -147,7 +147,7 @@ struct NoteScreen: View {
             HStack(spacing: 8) {
                 tile(playing ? "Stop" : "Play", playing ? "stop.fill" : "play.fill", Theme.listen) { if playing { clips.stop() } else { clips.play(note) } }
                     .opacity(has ? 1 : 0.45).allowsHitTesting(has)
-                    .accessibilityLabel(playing ? "Stop" : "Play this bit again").accessibilityHint(has ? "" : "Not ready yet").accessibilityIdentifier("note-play")
+                    .accessibilityLabel(playing ? "Stop" : "Play this bit again").accessibilityHint(has ? "" : note.soundGoneAt != nil ? "Its sound was removed" : "Not ready yet").accessibilityIdentifier("note-play")
                 tile("Copy", "doc.on.doc.fill", Theme.note) { Clipboard.copy(ShareText.text(note)); store.say("Copied") }.accessibilityIdentifier("note-copy")
                 tile("PARAGON", "arrow.up.forward.app.fill", Theme.note) { toParagon(note) }.accessibilityLabel("To PARAGON").accessibilityIdentifier("note-paragon")
                 tile("Anna", "message.fill", Theme.note) { toAnna(note) }.accessibilityLabel("Send to Anna").accessibilityIdentifier("note-anna")
@@ -155,7 +155,7 @@ struct NoteScreen: View {
                 tile("Episode", "headphones", Theme.note) { openEpisode(note) }.accessibilityLabel("Open the episode here").accessibilityIdentifier("note-open-episode")
                 #endif
             }
-            if !has { quiet("The sound bit is not ready yet.", "note-no-sound") }
+            if !has { quiet(note.soundGoneAt != nil ? "The sound was removed after a year." : "The sound bit is not ready yet.", "note-no-sound") }
             // Mostly a wait ("Still coming from iCloud"), so plain grey words without the red mark.
             if let problem = clips.problem { quiet(problem, "note-sound-problem") }
             if let paragonLine { quiet(paragonLine, "note-paragon-line") }

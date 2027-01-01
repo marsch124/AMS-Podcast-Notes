@@ -7,6 +7,34 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 }
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
+        ChangeEntry(version: "0.8", date: "1 Jan 2027", new: [
+            "Your own colours: choose from eight colours for the player, Notes, one note, Shows and Settings. Each part always has a colour of its own.",
+            "Six app icons on the iPhone and iPad: blue, green, violet, copper, slate and night.",
+            "Calm look after dark: dark pages and softer, warmer colours from the hour you choose until 6 in the morning. It is off; switch it on in Settings, Colours and icon.",
+            "Settings shows how much room the sounds of your notes take.",
+            "Remove sounds after a year: the sound of an old note goes, its words stay. It is off, and it asks before the first time.",
+            "Is all fine?: one page that checks your headphones, the microphone, the words and iCloud, and says in plain words what needs you.",
+        ], changed: [
+            "Settings has three new places: Sounds of your notes, Look, and Is all fine? under Good to know.",
+            "A note whose sound was removed says so, and its Play button is pale.",
+        ], fixed: []),
+        ChangeEntry(version: "0.7", date: "1 Jan 2027", new: [
+            "Groups: put a show in Training, News, Evening or a group of your own, in the show’s settings. The Shows page can then stand by group.",
+            "Covers: the Shows page as a grid of covers instead of a list.",
+            "Most notes first: the shows that gave you most notes stand on top, with their number.",
+            "Coming days: which shows usually come today and in the next six days.",
+            "Not played for months: shows you have not touched for three months or more. Swipe to remove one.",
+            "Tell me of a new episode: a message on the iPhone for the shows you choose, in the show’s settings.",
+            "Search has a third choice, Episodes: any word in the title or text of the episodes of your shows.",
+            "This and all older played: hold an episode to mark it and everything before it.",
+            "Adding a show now offers shows that fit what you keep notes on. Only one plain word for each topic goes to Apple, nothing from your notes.",
+        ], changed: [
+            "The Shows page has a button with three dots for order, covers, Coming days and Not played for months.",
+            "A show that tells you of new episodes has a small bell in the list.",
+            "Show settings has two new choices, the message and the group. Before, it had downloads, speed, opening and end.",
+        ], fixed: [
+            "The picture of a note is now read out by VoiceOver.",
+        ]),
         ChangeEntry(version: "0.6", date: "1 Jan 2027", new: [
             "Task in PARAGON: make a task out of a note, with a date. It goes to the Inbox and has a link back to the note.",
             "Every new note can go to PARAGON by itself. It is off; switch it on in Settings, Send and share.",

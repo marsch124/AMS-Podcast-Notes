@@ -71,15 +71,22 @@ public struct Show: Record, Sendable {
     /// So many seconds of its opening and of its end are jumped over.
     public var skipStart: Double
     public var skipEnd: Double
+    // Since 0.7.
+    /// The group he put it in ("Training"); empty = none.
+    public var group: String
+    /// The iPhone says when this show has a new episode.
+    public var tells: Bool
+    /// Every episode up to this day counts as played, unless it has a mark of its own.
+    public var playedUpTo: Date?
 
     /// The same show added on two devices is ONE show: its id comes from its feed address.
     public static func id(forFeed feed: String) -> String { "show_" + shortHash(Feed.normal(feed)) }
 
     public init(title: String, author: String = "", feed: String, artwork: String = "", language: String = "", downloadsBySelf: Bool = true, now: Date = .stamp) {
         id = Show.id(forFeed: feed); changedAt = now; addedAt = now
-        self.title = title; self.author = author; self.feed = feed; self.artwork = artwork; self.language = language; self.downloadsBySelf = downloadsBySelf; skipStart = 0; skipEnd = 0
+        self.title = title; self.author = author; self.feed = feed; self.artwork = artwork; self.language = language; self.downloadsBySelf = downloadsBySelf; skipStart = 0; skipEnd = 0; group = ""; tells = false
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, changedAt, removedAt, putBackAt, title, author, feed, artwork, language, downloadsBySelf, addedAt, speed, skipStart, skipEnd }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, changedAt, removedAt, putBackAt, title, author, feed, artwork, language, downloadsBySelf, addedAt, speed, skipStart, skipEnd, group, tells, playedUpTo }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -87,6 +94,7 @@ public struct Show: Record, Sendable {
         title = try c.get(.title, ""); author = try c.get(.author, ""); feed = try c.get(.feed, ""); artwork = try c.get(.artwork, "")
         language = try c.get(.language, ""); downloadsBySelf = try c.get(.downloadsBySelf, true); addedAt = try c.get(.addedAt, changedAt)
         speed = try c.opt(.speed); skipStart = try c.get(.skipStart, 0); skipEnd = try c.get(.skipEnd, 0)
+        group = try c.get(.group, ""); tells = try c.get(.tells, false); playedUpTo = try c.opt(.playedUpTo)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -95,6 +103,7 @@ public struct Show: Record, Sendable {
         try c.encode(title, forKey: .title); try c.encode(author, forKey: .author); try c.encode(feed, forKey: .feed); try c.encode(artwork, forKey: .artwork)
         try c.encode(language, forKey: .language); try c.encode(downloadsBySelf, forKey: .downloadsBySelf); try c.encode(addedAt, forKey: .addedAt)
         try c.encodeIfPresent(speed, forKey: .speed); if skipStart > 0 { try c.encode(skipStart, forKey: .skipStart) }; if skipEnd > 0 { try c.encode(skipEnd, forKey: .skipEnd) }
+        if !group.isEmpty { try c.encode(group, forKey: .group) }; if tells { try c.encode(tells, forKey: .tells) }; try c.encodeIfPresent(playedUpTo, forKey: .playedUpTo)
         try e.write(extra)
     }
     /// The first part of the language, lower case: "sv" for "sv-SE".
@@ -210,6 +219,9 @@ public struct Note: Record, Sendable {
     public var ownChangedAt: Date
     /// The sound bit's file in `Clips/`; empty until it is cut.
     public var clipFile: String
+    /// Its sound was removed after a year (since 0.8); the words stay.
+    public var soundGoneAt: Date?
+    public var hasSound: Bool { !clipFile.isEmpty && soundGoneAt == nil }
     // Since 0.3. The first four belong to the words group.
     /// Which part of the episode the sound file holds: a little more than the note keeps, so that it can start and end
     /// with a sentence. nil in a note from before 0.3: the file holds exactly `from` … `to`.
@@ -251,7 +263,7 @@ public struct Note: Record, Sendable {
     private static let never = Date(timeIntervalSince1970: 0)
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, changedAt, removedAt, putBackAt, showID, showTitle, episodeKey, episodeTitle, episodeDate, from, to, pressedAt
-        case state, stateWhy, language, words, summary, comment, wordsChangedAt, ownWords, ownChangedAt, clipFile
+        case state, stateWhy, language, words, summary, comment, wordsChangedAt, ownWords, ownChangedAt, clipFile, soundGoneAt
         case clipFrom, clipTo, wordTimes, fromShow, title, titleAt, fixedWords, fixedAt, isNew, archived, archivedAt, sentAt
     }
     public init(from d: Decoder) throws {
@@ -267,7 +279,7 @@ public struct Note: Record, Sendable {
         state = s
         language = try c.get(.language, ""); words = try c.get(.words, ""); summary = try c.get(.summary, ""); comment = try c.get(.comment, "")
         wordsChangedAt = try c.get(.wordsChangedAt, changedAt); ownWords = try c.get(.ownWords, ""); ownChangedAt = try c.get(.ownChangedAt, changedAt)
-        clipFile = try c.get(.clipFile, "")
+        clipFile = try c.get(.clipFile, ""); soundGoneAt = try c.opt(.soundGoneAt)
         clipFrom = try c.opt(.clipFrom); clipTo = try c.opt(.clipTo); wordTimes = try c.get(.wordTimes, ""); fromShow = try c.get(.fromShow, false)
         title = try c.get(.title, ""); titleAt = try c.get(.titleAt, Note.never); fixedWords = try c.get(.fixedWords, ""); fixedAt = try c.get(.fixedAt, Note.never)
         isNew = try c.get(.isNew, false); archived = try c.get(.archived, false); archivedAt = try c.get(.archivedAt, Note.never); sentAt = try c.opt(.sentAt)
@@ -281,7 +293,7 @@ public struct Note: Record, Sendable {
         try c.encode(state.name, forKey: .state); if !state.why.isEmpty { try c.encode(state.why, forKey: .stateWhy) }
         try c.encode(language, forKey: .language); try c.encode(words, forKey: .words); try c.encode(summary, forKey: .summary); try c.encode(comment, forKey: .comment)
         try c.encode(wordsChangedAt, forKey: .wordsChangedAt); try c.encode(ownWords, forKey: .ownWords); try c.encode(ownChangedAt, forKey: .ownChangedAt)
-        try c.encode(clipFile, forKey: .clipFile)
+        try c.encode(clipFile, forKey: .clipFile); try c.encodeIfPresent(soundGoneAt, forKey: .soundGoneAt)
         try c.encodeIfPresent(clipFrom, forKey: .clipFrom); try c.encodeIfPresent(clipTo, forKey: .clipTo)
         if !wordTimes.isEmpty { try c.encode(wordTimes, forKey: .wordTimes) }
         if fromShow { try c.encode(fromShow, forKey: .fromShow) }
@@ -407,6 +419,7 @@ public struct Note: Record, Sendable {
         if older.ownChangedAt > ownChangedAt { out.ownWords = older.ownWords; out.ownChangedAt = older.ownChangedAt }
         if older.archivedAt > archivedAt { out.archived = older.archived; out.archivedAt = older.archivedAt }
         out.isNew = isNew && older.isNew
+        out.soundGoneAt = [soundGoneAt, older.soundGoneAt].compactMap { $0 }.max()
         out.sentAt = [sentAt, older.sentAt].compactMap { $0 }.min()
         return out
     }
@@ -523,15 +536,27 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var sendAllSince: Date?
     /// Anna's phone number or Apple account address, for the button with her name.
     public var anna: String
+    // Since 0.7.
+    /// `ShowOrder`; a word a newer version adds counts as "by name" here and stays in the file.
+    public var showOrder: String
+    /// Shows stand as a grid of covers.
+    public var showGrid: Bool
+    // Since 0.8.
+    /// Part → colour (`PaintPart`, `PaintName`); empty = the first colours.
+    public var colours: [String: String]
+    public var evening: Bool
+    public var eveningFrom: Int
+    /// The sound of a note goes after a year, its words stay.
+    public var soundsForAYear: Bool
     public var mobileDownloads: MobileDownloads { MobileDownloads(rawValue: mobile) ?? .never }
 
     public static let speeds: ClosedRange<Double> = 0.8...3
     public init(now: Date = Date(timeIntervalSince1970: 0)) {
         changedAt = now; secondsBefore = 30; secondsAfter = 15; speed = 1; sayKept = true; askComment = true; downloadsPerShow = 3; sleepMinutes = 30; buzz = true; doubleKeeps = false
         jumpBack = 15; jumpAhead = 30; stepBack = 3; skipSilence = false; clearVoices = false; sameLoudness = true; mobile = MobileDownloads.never.rawValue; notesByDate = false
-        sendAllSince = nil; anna = ""
+        sendAllSince = nil; anna = ""; showOrder = ShowOrder.name.rawValue; showGrid = false; colours = [:]; evening = false; eveningFrom = 20; soundsForAYear = false
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps, jumpBack, jumpAhead, stepBack, skipSilence, clearVoices, sameLoudness, mobile, notesByDate, sendAllSince, anna }
+    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps, jumpBack, jumpAhead, stepBack, skipSilence, clearVoices, sameLoudness, mobile, notesByDate, sendAllSince, anna, showOrder, showGrid, colours, evening, eveningFrom, soundsForAYear }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self), std = AppSettings()
         changedAt = try c.get(.changedAt, std.changedAt)
@@ -542,7 +567,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         jumpBack = Jump.tidy(try c.get(.jumpBack, std.jumpBack)); jumpAhead = Jump.tidy(try c.get(.jumpAhead, std.jumpAhead)); stepBack = try c.get(.stepBack, std.stepBack)
         skipSilence = try c.get(.skipSilence, std.skipSilence); clearVoices = try c.get(.clearVoices, std.clearVoices); sameLoudness = try c.get(.sameLoudness, std.sameLoudness)
         mobile = try c.get(.mobile, std.mobile); notesByDate = try c.get(.notesByDate, std.notesByDate)
-        sendAllSince = try c.opt(.sendAllSince); anna = try c.get(.anna, "")
+        sendAllSince = try c.opt(.sendAllSince); anna = try c.get(.anna, ""); showOrder = try c.get(.showOrder, std.showOrder); showGrid = try c.get(.showGrid, false)
+        colours = try c.get(.colours, [:]); evening = try c.get(.evening, false); eveningFrom = try c.get(.eveningFrom, std.eveningFrom); soundsForAYear = try c.get(.soundsForAYear, false)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -554,6 +580,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         try c.encode(jumpBack, forKey: .jumpBack); try c.encode(jumpAhead, forKey: .jumpAhead); try c.encode(stepBack, forKey: .stepBack)
         try c.encode(skipSilence, forKey: .skipSilence); try c.encode(clearVoices, forKey: .clearVoices); try c.encode(sameLoudness, forKey: .sameLoudness); try c.encode(mobile, forKey: .mobile); try c.encode(notesByDate, forKey: .notesByDate)
         try c.encodeIfPresent(sendAllSince, forKey: .sendAllSince); if !anna.isEmpty { try c.encode(anna, forKey: .anna) }
+        if showOrder != ShowOrder.name.rawValue { try c.encode(showOrder, forKey: .showOrder) }; if showGrid { try c.encode(showGrid, forKey: .showGrid) }
+        if !colours.isEmpty { try c.encode(colours, forKey: .colours) }; if evening { try c.encode(evening, forKey: .evening) }; if eveningFrom != 20 { try c.encode(eveningFrom, forKey: .eveningFrom) }; if soundsForAYear { try c.encode(soundsForAYear, forKey: .soundsForAYear) }
         try e.write(extra)
     }
     /// A speed he can really have: inside 0.8 … 3, in steps of 0.1.
@@ -564,7 +592,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
 public struct Library: Codable, Equatable, Sendable {
     /// Raised by one whenever a stored field is added.
-    public static let currentFormat = 5
+    public static let currentFormat = 7
     /// The oldest format whose meaning this version still writes.
     public static let leastFormat = 1
     public var format: Int

@@ -55,10 +55,10 @@ public extension Note {
 /// The grey line under a show: "3 new · last 12 Dec".
 public enum ShowLine {
     /// New = came out after the show was added, and not played or started yet.
-    public static func newCount(_ episodes: [FeedEpisode], addedAt: Date, mark: (String) -> EpisodeMark?) -> Int {
+    public static func newCount(_ episodes: [FeedEpisode], addedAt: Date, playedUpTo: Date? = nil, mark: (String) -> EpisodeMark?) -> Int {
         episodes.filter { e in
             guard let d = e.date, d > addedAt else { return false }
-            guard let m = mark(e.id) else { return true }
+            guard let m = mark(e.id) else { return playedUpTo.map { d > $0 } ?? true }
             return !m.played && m.position <= 0
         }.count
     }

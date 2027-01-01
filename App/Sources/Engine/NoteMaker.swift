@@ -111,7 +111,7 @@ final class NoteMaker {
     /// Makes the words again from the kept sound: with what Apple has made better since, with the names he has taught,
     /// and with the show's own transcript when there is one now. The old words stay until the new ones are there.
     func makeAgain(_ noteID: String) {
-        guard Engine.plays, let note = store.data.note(noteID), !note.clipFile.isEmpty, note.state != .makingWords else { return }
+        guard Engine.plays, let note = store.data.note(noteID), note.hasSound, note.state != .makingWords else { return }
         guard store.fillNote(noteID, { $0.setWords(state: .makingWords) }) else { return }
         adopt(noteID)
         kick()

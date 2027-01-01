@@ -3,7 +3,7 @@ import Foundation
 // "How it works" as data, so a test can check it (one picture and 2 to 5 short sentences a part). A line describes
 // only what is on a screen in this version.
 public enum Guide {
-    public static let appVersion = "0.6"
+    public static let appVersion = "0.8"
     public struct Sign: Sendable, Equatable, Identifiable { public let id, symbol: String; public let paint: Paint.Pair; public let name, meaning: String }
     /// A numbered circle on a picture, in points of the picture.
     public struct Mark: Sendable, Equatable { public let n: Int; public let x, y: Double }
@@ -94,6 +94,17 @@ public enum Guide {
             l("Swipe or hold an episode to put it in the queue."),
             l("Show settings: its own speed, and jumping over its opening and end."),
         ]),
+        Part(id: "shelf", title: "Your shows in order", symbol: "square.grid.3x3.fill", paint: Paint.shows, picture: "shelf", marks: [], lines: [
+            l("The three dots on Shows: by name, by group or most notes first, and covers."),
+            l("You choose a show’s group in its settings."),
+            l("Coming days says which shows usually come this week."),
+            l("Not played for months lists shows you may want to remove."),
+        ]),
+        Part(id: "newepisode", title: "New and old episodes", symbol: "bell.fill", paint: Paint.shows, picture: "newepisode", marks: [], lines: [
+            l("In a show’s settings: Tell me of a new episode."),
+            l("iOS decides how often the app may look, so the message can come late."),
+            l("Hold an episode to mark it and all older ones as played."),
+        ]),
         Part(id: "queue", title: "Queue", symbol: "list.bullet", paint: Paint.shows, picture: "queue", marks: [Mark(n: 1, x: 384, y: 130)], lines: [
             n(1, "Hold the three lines and drag to change the order."),
             l("Tap an episode to play it now; swipe to take it out."),
@@ -102,6 +113,18 @@ public enum Guide {
             l("The magnifying glass finds any word in your notes."),
             l("It also finds your shows by name."),
             l("My comments: only what you said or wrote yourself."),
+            l("Episodes: any word in the episodes of your shows."),
+        ]),
+        Part(id: "look", title: "Colours and evening", symbol: "paintpalette.fill", paint: Paint.settings, picture: "look", marks: [], lines: [
+            l("Settings, Colours and icon: tap a colour for each part."),
+            l("Calm look after dark makes the pages dark and the colours softer."),
+            l("Below are six icons for the Home Screen."),
+        ]),
+        Part(id: "check", title: "Is all fine?", symbol: "stethoscope", paint: Paint.settings, picture: "check", marks: [], lines: [
+            l("In Settings: headphones, microphone, words and iCloud, each with one line."),
+            l("Look here marks what needs you; a button beside it helps."),
+            l("Sounds of your notes says how much room they take."),
+            l("There you can also let sounds go after a year; the words stay."),
         ]),
         Part(id: "mac", title: "On the Mac", symbol: "laptopcomputer", paint: Paint.settings, picture: "mac", marks: [], lines: [
             l("The Mac shows, searches and plays your notes; they come through iCloud."),
@@ -114,6 +137,7 @@ public enum Guide {
         Sign(id: "new", symbol: "circle.fill", paint: Paint.notes, name: "Green dot", meaning: "You have not looked at this note yet"),
         Sign(id: "chosen", symbol: "checkmark.circle.fill", paint: Paint.notes, name: "Green circle with a tick", meaning: "Chosen, while you choose several notes; an empty circle is not"),
         Sign(id: "filter", symbol: "line.3.horizontal.decrease.circle.fill", paint: Paint.notes, name: "Three short lines in a filled circle", meaning: "Only some notes are shown"),
+        Sign(id: "ring", symbol: "circle.circle", paint: Paint.settings, name: "Line around a colour or an icon", meaning: "The one you chose"),
         Sign(id: "gap", symbol: "ellipsis", paint: Paint.listen, name: "Small gap in the time line", meaning: "A chapter begins here"),
         Sign(id: "heard", symbol: "minus", paint: Paint.shows, name: "Bar under an episode", meaning: "How far you have listened"),
         Sign(id: "speaker", symbol: "airplay.audio", paint: Paint.listen, name: "Triangle with rings", meaning: "Choose the speaker; its name stands there while it plays"),
@@ -121,6 +145,7 @@ public enum Guide {
         Sign(id: "nothere", symbol: "arrow.down.circle", paint: Paint.shows, name: "Pale circle with an arrow", meaning: "Not on this iPhone; it plays over the internet"),
         Sign(id: "loading", symbol: "circle.dotted", paint: Paint.shows, name: "Ring that fills", meaning: "The episode is loading"),
         Sign(id: "played", symbol: "checkmark", paint: Paint.shows, name: "Tick", meaning: "Played"),
+        Sign(id: "bell", symbol: "bell.fill", paint: Paint.shows, name: "Small bell", meaning: "This show tells you of a new episode"),
         Sign(id: "drag", symbol: "line.3.horizontal", paint: Paint.shows, name: "Three lines", meaning: "Hold and drag to change the order"),
         Sign(id: "blue", symbol: "play.fill", paint: Paint.listen, name: "Blue title or button", meaning: "In the player now, or plays sound"),
         Sign(id: "lit", symbol: "highlighter", paint: Paint.listen, name: "Word on blue", meaning: "This word is being said now"),

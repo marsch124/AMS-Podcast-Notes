@@ -1,0 +1,7 @@
+Podcast Notes 0.7: your shows in order.
+On iPhone and iPad:
+1. Shows, three dots: By group, Covers, Coming days.
+2. A show, Settings: choose its group, and switch on Tell me of a new episode (the message comes on the iPhone).
+3. Search, Episodes: type any word.
+4. Hold an episode: This and all older played.
+5. Shows, plus: shows that fit your notes.

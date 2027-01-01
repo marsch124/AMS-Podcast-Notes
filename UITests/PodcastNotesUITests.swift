@@ -230,4 +230,43 @@ final class PodcastNotesUITests: XCTestCase {
         el(app, "anna-cancel").tap()
         #endif
     }
+
+    /// 0.7: groups, covers, the two lists behind the three dots, older ones played, episodes by word.
+    func testShelf() {
+        #if !os(macOS)
+        let app = launch(["-open", "shows"])
+        XCTAssertTrue(el(app, "shows-more").waitForExistence(timeout: 30))
+        el(app, "shows-more").tap(); app.buttons["By group"].firstMatch.tap()
+        XCTAssertTrue(el(app, "shelf-Evening").waitForExistence(timeout: 10))
+        el(app, "shows-more").tap(); el(app, "shows-upcoming").tap()
+        XCTAssertTrue(el(app, "upcoming-hint").waitForExistence(timeout: 10)); app.navigationBars.buttons.firstMatch.tap()
+        el(app, "shows-more").tap(); el(app, "shows-quiet").tap()
+        XCTAssertTrue(app.staticTexts["Letters from the Coast"].waitForExistence(timeout: 10)); app.navigationBars.buttons.firstMatch.tap()
+        el(app, "shows-more").tap(); el(app, "shows-grid").tap()
+        let cover = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'cover-show_'")).firstMatch
+        XCTAssertTrue(cover.waitForExistence(timeout: 10)); cover.tap()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'episode-show_'")).element(boundBy: 1)
+        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.press(forDuration: 1.2)
+        el(app, "episode-older-played").tap(); el(app, "older-played-yes").tap()
+        XCTAssertTrue(app.images["Played"].firstMatch.waitForExistence(timeout: 10))
+        #endif
+    }
+
+    /// 0.8: a colour for a part, the evening, the check page, the sounds after a year.
+    func testLookAndCheck() {
+        #if !os(macOS)
+        let app = launch(["-open", "settings", "-page", "look"])
+        XCTAssertTrue(el(app, "colour-notes-blue").waitForExistence(timeout: 30))
+        el(app, "colour-notes-blue").tap()
+        XCTAssertTrue(el(app, "colours-first").waitForExistence(timeout: 10))
+        XCTAssertEqual(el(app, "colour-of-listen").label, "Green"); XCTAssertEqual(el(app, "colour-of-notes").label, "Blue")
+        el(app, "colours-first").tap(); XCTAssertTrue(el(app, "colours-first").waitForNonExistence(timeout: 10))
+        let evening = app.switches["look-evening"].firstMatch; if !evening.isHittable { app.swipeUp() }
+        evening.switches.firstMatch.tap(); XCTAssertTrue(el(app, "look-evening-from").waitForExistence(timeout: 10))
+        app.swipeUp(); XCTAssertTrue(el(app, "icon-Night").waitForExistence(timeout: 10))
+        app.terminate()
+        let check = launch(["-open", "settings", "-page", "check"])
+        XCTAssertTrue(el(check, "check-fix-microphone").waitForExistence(timeout: 30)); XCTAssertTrue(el(check, "check-sum").exists)
+        #endif
+    }
 }

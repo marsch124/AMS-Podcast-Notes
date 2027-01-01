@@ -1,9 +1,9 @@
 # AMS Podcast Notes — specification
 
-Version 0.6. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
+Version 0.8. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
 
 ## Data
-- One shared file, `library.json` (format 5; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
+- One shared file, `library.json` (format 7; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
 - The file holds: shows, the episodes he touched (played, queued, kept a note in), notes, the queue, settings, the names he taught. The full episode lists of the feeds and the downloaded audio stay on each device.
 - Every record has an id, the moment of its last change and, when removed, a tombstone. Two devices' copies are merged record by record: the newer change wins; a removal wins over any change made elsewhere without knowing; only "put back" (Undo, or a safety copy) lifts it.
 - A note's words (made by the iPhone) and his own words (typed later) each carry their own time: when one device fills the words and another edits his own words, both stay. The same holds for his title and his corrected words (each its own time).
@@ -85,13 +85,32 @@ Version 0.6. The marks and colours: "Signs in this app" in How it works (`Guide.
 - A show added by its address has the address as its name until its feed is read.
 - Feeds are read at the start, on pull-down and at most every few hours. Search uses Apple's podcast directory.
 
+## Shows and episodes (since 0.7)
+- Order of the Shows page: by name, by group, most notes first. Order and covers are settings that travel between the devices.
+- Group: one for each show, in Show settings; Training, News and Evening are offered, others are typed. Capitals make no difference. Shows without one stand last, under "No group".
+- Covers: as many in a row as fit; under each its name and how many new ones, or how many notes when that is the order.
+- Played by the day: "This and all older played" stores one day in the show (`playedUpTo`). Every episode up to it counts as played, unless it has a mark of its own; those with a mark that are older are marked played too. It asks first and says how many.
+- Coming days: worked out on the device from the last twelve days on which a show had an episode; at least four are needed. A weekday counts when it came at least every other week. Slower shows: the middle distance between two episodes. A day that already brought an episode is not expected again. A weekly show silent for more than four weeks is left out.
+- Not played for months: nothing played and no note for three months, counted from the day it was added at the earliest. Longest first.
+- Message: only on the iPhone, off at first, one switch for each show. From the moment it is switched on; at most three a show at a time; none for an episode older than a week, played, or while the app is open. iOS decides when the app may look (asked for: not before one hour); only the chosen shows are read then. A tap opens the show. When messages are not allowed, Show settings says so.
+- Search › Episodes: the episode lists and texts that are on the device; every word must be there; title and show's name before text, then the newest; at most 100.
+- Shows that fit: the three topics most notes are about, each searched in Apple's list with ONE fixed word in the language of most of those notes (English, German, Swedish). No words of a note, no names and no titles are sent. Shows he has are left out; at most four a topic.
+
+## Look, sounds, check (since 0.8)
+- Colours: eight (blue, indigo, violet, plum, green, olive, copper, slate) for five parts (player, Notes, one note, Shows and queue, Settings); no teal, no red, no gold. Keep stays gold, a failure red. No two parts share a colour: choosing one that another part has makes the two change places. White words stand out at least 4.5 to 1 on every day colour. The choice travels between the devices.
+- Calm look: off at first. From 18, 19, 20 (first choice), 21 or 22 o'clock until 6: the dark look on every page and colours a third of the way to a warm grey. Looked at every half minute while it is on.
+- App icon: iPhone and iPad, each device for itself; the same hand-drawn symbol on six calm grounds (`Tools/make-icon.swift` draws them all). iOS shows its own message after the change.
+- Sounds of your notes: the size of all files in `Clips/`, counted when Settings opens.
+- Remove sounds after a year: off at first. It asks when there are such notes now and says how many; it cannot be undone. Only for notes with words, and only when his spoken comment is there as words too. The note gets a mark (`soundGoneAt`) first, then the files go; the mark wins over any other device's copy. Looked at once per start and when it is switched on.
+- Is all fine?: headphones (what is connected), microphone (allowed, switched off, not asked), words (which of English, Swedish and German are ready, which come with their first note), messages when a show has them on, iCloud. Each says Fine, Not now or Look here; "Allow" or "Open Settings" where that helps. Looked at again when he comes back to the app. The Mac checks iCloud only.
+
 ## The pages (after Apple's guidelines)
 - iPhone and iPad: Apple's tab bar with Notes, Shows, Queue and Search. The bar gets smaller when he scrolls down (iPhone). Settings opens on top from the gear on Notes and Shows.
 - Small player: in Apple's place (iPhone: above the tab bar; iPad: at the foot), on every page. Cover, title, time left; Pause and Keep. For four seconds after a press it says what the press did; while the podcast listens it says "Say your comment, or wait"; when the episode cannot play it says why. Folded, the message stands in place of the title. With nothing loaded: "Nothing is playing".
 - Player: a page on top, opened from the small player, by "Episode" on a note, or by `-open listen`. Cover, title, the running chapter with one back and one on (only when there are chapters), time line with gold bars and small gaps where chapters begin (none above 40 chapters), jump back / play / jump ahead, Keep (gold, the one main button), one line, then Speed, Sleep, Speaker, Episode and Queue on one piece of glass. The largest cover that leaves everything on the screen is used; with very large text the page scrolls. The line under Keep shows, in this order: "Say your comment", what the press did, what the player waits for or could not do, the other way to press.
 - Its colour comes from the cover: the strongest colour, darkened until white words can be read on it (at most 0.24 light), never teal (moved to blue); a cover without colour gives a calm grey-blue. It carries no meaning.
 - Notes: by episode, with the show's cover. iPad: the list and the open note side by side. Mac: the same, with the search field above the list; Settings is a window of its own (Command and comma).
-- Notes shows one place at a time: all notes (without the archive), one show's (with the archived ones marked as such in search only), the archive, or the bin. Another place than all has "All notes" at the top left.
+- Notes shows one place at a time: all notes (without the archive), one show's (with the archived ones, marked "In the archive"), the archive, or the bin. Another place than all has "All notes" at the top left.
 - A note counts as looked at when he opens it; the one iPad and Mac open by themselves after three seconds.
 - Swipe to the right: Copy, PARAGON; to the left: Remove, Archive. The same by holding (right click on the Mac). Remove asks nothing: Undo for 10 seconds, then the bin.
 - Choose several: Copy, Share, PARAGON, Archive, Remove for all chosen; in the bin: Put back.
@@ -108,4 +127,4 @@ Version 0.6. The marks and colours: "Signs in this app" in How it works (`Guide.
 - No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
 
 ## Start words for pictures and tests (all need `-sample`; on the Mac joined, `-note:first`)
-`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-place archive|bin|show` · `-choose` · `-period week|month|year` · `-topic <id>` · `-sheet counts|sendtask|sendpicture|sendbook|sendanna` · `-page send` · `-obsidian` · `-look light|dark` · `-empty`.
+`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-place archive|bin|show` · `-choose` · `-period week|month|year` · `-topic <id>` · `-sheet counts|sendtask|sendpicture|sendbook|sendanna` · `-page send` · `-obsidian` · `-shelf upcoming|quiet` · `-order name|group|notes` · `-grid` · `-look-in episodes` · `-sheet add` · `-page look|check` · `-evening` · `-look light|dark` · `-empty`.

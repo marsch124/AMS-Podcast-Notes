@@ -14,8 +14,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     # The version lives here only; the Info.plists read it from these two.
-    MARKETING_VERSION: "0.6"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.8"
+    CURRENT_PROJECT_VERSION: "8"
 packages:
   PodcastCore:
     path: Core
@@ -55,6 +55,7 @@ targets:
         # iPhone AND iPad. iPad means all four orientations (upload error 90474).
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES[sdk=iphone*]": "AppIcon-Green AppIcon-Violet AppIcon-Copper AppIcon-Slate AppIcon-Night"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         INFOPLIST_FILE: App/Config/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -85,7 +86,8 @@ targets:
         # Asked before a note is offered to PARAGON: is it on this device?
         LSApplicationQueriesSchemes: [amspara, amsreading]
         # Plays on with the screen off and from the Lock Screen button.
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [com.schabbauer.AMSPodcastNotes.refresh]
         NSMicrophoneUsageDescription: "Podcast Notes listens for your spoken comment right after you keep a note."
         NSSpeechRecognitionUsageDescription: "Podcast Notes turns the kept half minute and your comment into words on this device."
         # Some podcast feeds and audio files are still plain http, on any host. The feed is fetched as a file

@@ -11,10 +11,10 @@ struct SettingsScreen: View {
     @Environment(Feeds.self) private var feeds
     @Environment(Downloads.self) private var downloads
     @Environment(\.dismiss) private var dismiss
-    enum Page: Hashable { case copies, guide, news, press, limits, names, practice, send }
+    enum Page: Hashable { case copies, guide, news, press, limits, names, practice, send, look, check }
     @State private var path: [Page] = {
         switch LaunchArg.value("-page") {
-        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]; case "names": [.names]; case "send": [.send]; case "practice": [.press, .practice]
+        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]; case "names": [.names]; case "send": [.send]; case "look": [.look]; case "check": [.check]; case "practice": [.press, .practice]
         default: []
         }
     }()
@@ -29,6 +29,10 @@ struct SettingsScreen: View {
                 soundPart
                 storage
                 #endif
+                SoundsPart()
+                Section {
+                    NavigationLink(value: Page.look) { SettingsRow(symbol: "paintpalette.fill", colour: Theme.settings, title: Self.lookTitle, detail: store.data.settings.evening ? "Calm look from \(store.data.settings.eveningFrom):00" : "And a calm look after dark") }.accessibilityIdentifier("settings-look")
+                } header: { PartHeading(text: "Look", symbol: "paintbrush.fill", colour: Theme.settings) }
                 Section {
                     NavigationLink(value: Page.names) { SettingsRow(symbol: "person.fill", colour: Theme.settings, title: "Names it hears wrong", detail: store.data.liveNames.isEmpty ? "Teach it a name" : store.data.liveNames.prefix(3).map(\.right).joined(separator: ", ") + (store.data.liveNames.count > 3 ? " …" : "")) }.accessibilityIdentifier("settings-names")
                 } header: { PartHeading(text: "Words", symbol: "text.quote", colour: Theme.settings) }
@@ -36,6 +40,7 @@ struct SettingsScreen: View {
                     NavigationLink(value: Page.send) { SettingsRow(symbol: "square.and.arrow.up.fill", colour: Theme.settings, title: "Send and share", detail: "PARAGON, Anna, Obsidian, everything as files") }.accessibilityIdentifier("settings-send")
                 } header: { PartHeading(text: "Other apps", symbol: "square.and.arrow.up.fill", colour: Theme.settings) }
                 Section {
+                    NavigationLink(value: Page.check) { SettingsRow(symbol: "stethoscope", colour: Theme.settings, title: "Is all fine?", detail: Self.checkLine) }.accessibilityIdentifier("settings-check")
                     NavigationLink(value: Page.press) { SettingsRow(symbol: "hand.tap.fill", colour: Theme.settings, title: "How to press", detail: "Every way to keep a note") }.accessibilityIdentifier("settings-press")
                     NavigationLink(value: Page.limits) { SettingsRow(symbol: "checklist", colour: Theme.settings, title: "What this app can and cannot do", detail: nil) }.accessibilityIdentifier("settings-limits")
                 } header: { PartHeading(text: "Good to know", symbol: "lightbulb.fill", colour: Theme.settings) }
@@ -64,6 +69,8 @@ struct SettingsScreen: View {
                 case .limits: LimitsScreen()
                 case .names: NamesScreen()
                 case .send: SendScreen()
+                case .look: LookScreen()
+                case .check: CheckScreen()
                 case .practice:
                     #if os(iOS)
                     PracticeScreen()
@@ -81,6 +88,12 @@ struct SettingsScreen: View {
         .overlay(alignment: .bottom) { UndoBar().padding(.bottom, 14) }
         .screenID("settings-screen")
     }
+
+    #if os(iOS)
+    static let lookTitle = "Colours and icon", checkLine = "Headphones, microphone, words, iCloud"
+    #else
+    static let lookTitle = "Colours", checkLine = "Whether iCloud works"
+    #endif
 
     // MARK: What he can set (iPhone and iPad; the Mac does not listen)
 

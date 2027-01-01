@@ -7,7 +7,7 @@ struct ShowsScreen: View {
     @Environment(Store.self) private var store
     @Environment(Feeds.self) private var feeds
     @State private var path: [String] = []
-    @State private var adding = PictureArgs.sheet("add")
+    @State private var adding = PictureArgs.sheet("add") || PictureArgs.sheet("ideas")
     @State private var openedWanted = false
 
     var body: some View {
@@ -19,20 +19,33 @@ struct ShowsScreen: View {
                 if shows.isEmpty {
                     empty
                 } else {
-                    Section {
-                        ForEach(shows) { show in
-                            NavigationLink(value: show.id) { ShowRow(show: show) }.accessibilityIdentifier("show-\(show.id)")
+                    let counts = Dictionary(grouping: store.data.liveNotes, by: \.showID).mapValues(\.count)
+                    let shelves = ShowGroups.shelves(shows, order: order, notes: counts)
+                    ForEach(shelves) { shelf in
+                        Section {
+                            if store.data.settings.showGrid {
+                                ShowGrid(shows: shelf.shows, notes: order == .notes ? counts : nil) { path.append($0) }
+                            } else {
+                                ForEach(shelf.shows) { show in
+                                    NavigationLink(value: show.id) { ShowRow(show: show, notes: order == .notes ? counts[show.id] ?? 0 : nil) }.accessibilityIdentifier("show-\(show.id)")
+                                }
+                            }
+                        } header: {
+                            if !shelf.title.isEmpty { SmallHeading(text: shelf.title, colour: Theme.shows).accessibilityIdentifier("shelf-\(shelf.title)") }
+                        } footer: {
+                            if shelf.id == shelves.last?.id { Text(feeds.isRefreshing ? "Looking for new episodes …" : hint(shelves)).accessibilityIdentifier("shows-hint") }
                         }
-                    } footer: {
-                        Text(feeds.isRefreshing ? "Looking for new episodes …" : "Pull down to look for new episodes.").accessibilityIdentifier("shows-hint")
                     }
                 }
             }
-            
+            .compactSections()
             .refreshable { await feeds.refreshAll() }
             .navigationTitle("Shows")
-            .navigationDestination(for: String.self) { id in ShowPage(showID: id) { path.removeAll() } }
+            .navigationDestination(for: String.self) { id in
+                if id == Self.upcoming { UpcomingPage() } else if id == Self.quiet { QuietPage() } else { ShowPage(showID: id) { path.removeAll() } }
+            }
             .toolbar {
+                ToolbarItem(placement: .primaryAction) { menu }
                 ToolbarItem(placement: .primaryAction) {
                     Button { adding = true } label: { Label("Add a show", systemImage: "plus") }.accessibilityIdentifier("shows-add")
                 }
@@ -49,6 +62,27 @@ struct ShowsScreen: View {
             guard let id = wanted == "first" ? store.data.liveShows.first?.id : store.data.show(wanted)?.id else { return }
             openedWanted = true; path = [id]
         }
+        .onAppear { if Store.isSample, let p = LaunchArg.value("-shelf") { path = ["-" + p] } }
+        // A message about a new episode was tapped; the data may come a moment later.
+        .onChange(of: "\(desk.openShowID ?? "")|\(store.data.shows.items.count)", initial: true) { _, _ in
+            guard let id = desk.openShowID, store.data.show(id) != nil else { return }
+            desk.openShowID = nil; path = [id]
+        }
+    }
+    private static let upcoming = "-upcoming", quiet = "-quiet"
+    @Environment(Desk.self) private var desk
+    private var order: ShowOrder { ShowOrder(rawValue: store.data.settings.showOrder) ?? .name }
+    private func hint(_ shelves: [ShowShelf]) -> String {
+        order == .group && shelves.allSatisfy({ $0.title.isEmpty }) ? "No groups yet. Open a show, Settings, Group." : "Pull down to look for new episodes."
+    }
+    private var menu: some View {
+        Menu {
+            Picker("Order", selection: Binding(get: { order }, set: { v in store.editSettings { $0.showOrder = v.rawValue } })) { ForEach(ShowOrder.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.inline)
+            Toggle("Covers", systemImage: "square.grid.3x3", isOn: Binding(get: { store.data.settings.showGrid }, set: { v in store.editSettings { $0.showGrid = v } })).accessibilityIdentifier("shows-grid")
+            Divider()
+            Button("Coming days", systemImage: "calendar") { path.append(Self.upcoming) }.accessibilityIdentifier("shows-upcoming")
+            Button("Not played for months", systemImage: "zzz") { path.append(Self.quiet) }.accessibilityIdentifier("shows-quiet")
+        } label: { Label("Order and more", systemImage: "ellipsis") }.accessibilityIdentifier("shows-more")
     }
 
     private var empty: some View {
@@ -64,11 +98,15 @@ struct ShowsScreen: View {
 /// One show: its picture, its name, and in grey "3 new · last 12 Dec".
 struct ShowRow: View {
     var show: Show
+    /// So many notes he kept from it; nil = not asked.
+    var notes: Int? = nil
+    /// Stands in place of the grey line.
+    var line: String? = nil
     @Environment(Store.self) private var store
     @Environment(Feeds.self) private var feeds
     var body: some View {
         let list = feeds.episodes(for: show)
-        let new = ShowLine.newCount(list, addedAt: show.addedAt) { store.data.episode($0) }
+        let new = ShowLine.newCount(list, addedAt: show.addedAt, playedUpTo: show.playedUpTo) { store.data.episode($0) }
         HStack(spacing: 8) {
             Artwork(address: show.artwork, seed: show.title, size: 56, colour: Theme.shows)
             VStack(alignment: .leading, spacing: 1) {
@@ -76,14 +114,115 @@ struct ShowRow: View {
                 if feeds.problem(for: show) != nil {
                     ProblemLine(text: "The feed could not be read", id: "show-problem-\(show.id)")
                 } else {
-                    Text(ShowLine.text(new: new, last: list.compactMap(\.date).max())).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(line ?? ShowLine.text(new: new, last: list.compactMap(\.date).max())).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
+            if show.tells { Image(systemName: "bell.fill").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Tells you of new episodes") }
+            if let notes, notes > 0 { Text(count(notes, "note")).font(.subheadline).monospacedDigit().foregroundStyle(.secondary) }
         }
         .accessibilityElement(children: .combine)
     }
 }
+
+/// The shows as covers, as many in a row as fit. A small count: new episodes, or his notes when that is the order.
+private struct ShowGrid: View {
+    var shows: [Show]
+    var notes: [String: Int]?
+    var open: (String) -> Void
+    @Environment(Store.self) private var store
+    @Environment(Feeds.self) private var feeds
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 98, maximum: 130), spacing: 10, alignment: .top)], spacing: 10) {
+            ForEach(shows) { show in
+                let n = notes?[show.id] ?? ShowLine.newCount(feeds.episodes(for: show), addedAt: show.addedAt, playedUpTo: show.playedUpTo) { store.data.episode($0) }
+                Button { open(show.id) } label: {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Artwork(address: show.artwork, seed: show.title, size: 98, colour: Theme.shows)
+                        Text(show.title).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Text(notes != nil ? count(n, "note") : n > 0 ? "\(n) new" : " ").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(width: 98).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityIdentifier("cover-\(show.id)")
+            }
+        }
+        .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 2, trailing: 2)).listRowSeparator(.hidden)
+    }
+}
+
+/// Which shows usually come today and in the six days after.
+private struct UpcomingPage: View {
+    @Environment(Store.self) private var store
+    @Environment(Feeds.self) private var feeds
+    var body: some View {
+        let dates = { (s: Show) in feeds.episodes(for: s).compactMap(\.date) }
+        let days = Upcoming.days(store.data.liveShows, dates: dates, now: AppClock.now)
+        List {
+            ForEach(days) { d in
+                Section {
+                    ForEach(d.shows) { s in NavigationLink(value: s.id) { ShowRow(show: s, line: Rhythm.of(dates(s).filter { $0 <= AppClock.now })?.text()) } }
+                } header: { SmallHeading(text: Upcoming.title(d.day, now: AppClock.now), colour: Theme.shows) }
+            }
+            Section {} footer: { Text(days.isEmpty ? "Nothing to say yet. A show needs at least four episodes before its days can be seen." : "Worked out from the last episodes of each show. A show may come on another day.").accessibilityIdentifier("upcoming-hint") }
+        }
+        .compactSections().navigationTitle("Coming days").inlineTitle().screenID("upcoming-screen")
+    }
+}
+
+/// The shows he has not played for three months or more, the longest first.
+private struct QuietPage: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let use = store.data.lastUse
+        let shows = store.data.liveShows.compactMap { s in Quiet.line(s, lastUse: use[s.id], now: AppClock.now).map { (show: s, line: $0) } }
+            .sorted { (use[$0.show.id] ?? $0.show.addedAt) < (use[$1.show.id] ?? $1.show.addedAt) }
+        List {
+            Section {
+                ForEach(shows, id: \.show.id) { x in
+                    NavigationLink(value: x.show.id) { ShowRow(show: x.show, line: x.line) }
+                        .swipeActions { Button("Remove show", systemImage: "trash") { store.removeShow(x.show.id) }.tint(Theme.settings) }
+                }
+            } footer: { Text(shows.isEmpty ? "You have played every show in the last three months." : "Swipe a show to remove it. Your notes from it stay.").accessibilityIdentifier("quiet-hint") }
+        }
+        .compactSections().navigationTitle("Not played for months").inlineTitle().screenID("quiet-screen")
+    }
+}
+
+#if os(iOS)
+/// What the search found among the episodes of all his shows.
+struct FoundEpisodes: View {
+    var episodes: [FeedEpisode]
+    @Environment(Store.self) private var store
+    @Environment(Player.self) private var player
+    var body: some View {
+        Section {
+            ForEach(episodes) { e in
+                let show = store.data.show(e.showID)
+                Button { player.play(e) } label: {
+                    HStack(spacing: 8) {
+                        Artwork(address: show?.artwork ?? "", seed: show?.title ?? "", size: 44, colour: Theme.shows)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(e.title).lineLimit(2)
+                            Text([show?.title ?? "", EpisodeLine.text(date: e.date, duration: e.duration)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("found-episode-\(e.id)")
+                .swipeActions { Button("Add to queue") { if store.queueAdd(e) { store.say("Added to the queue") } }.tint(Theme.shows) }
+                .contextMenu { Button("Add to queue", systemImage: "text.badge.plus") { if store.queueAdd(e) { store.say("Added to the queue") } } }
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                PartHeading(text: "Episodes", symbol: Part.shows.symbol, colour: Theme.shows)
+                Text(episodes.count >= 100 ? "the best 100" : "\(episodes.count)").font(.subheadline).quietDetail().textCase(nil)
+            }
+        } footer: { Text("Tap plays. Swipe for the queue.") }
+    }
+}
+#endif
 
 // MARK: - A show's page
 
@@ -98,6 +237,8 @@ struct ShowPage: View {
     @Environment(Player.self) private var player
     @Environment(\.colorScheme) private var scheme
     @State private var setting = PictureArgs.sheet("showsettings")
+    /// Asked first: this one and all older ones are to count as played.
+    @State private var markUpTo: FeedEpisode?
 
     var body: some View {
         Group {
@@ -153,13 +294,19 @@ struct ShowPage: View {
         .compactSections().contentMargins(.top, 4, for: .scrollContent)
         .refreshable { await feeds.refresh(show: show) }
         .navigationTitle(show.title).inlineTitle()
+        .confirmationDialog("Mark as played?", isPresented: Binding(get: { markUpTo != nil }, set: { if !$0 { markUpTo = nil } }), titleVisibility: .visible, presenting: markUpTo) { e in
+            Button("Mark as played") { store.markPlayed(upTo: e) }.accessibilityIdentifier("older-played-yes")
+            Button("Cancel", role: .cancel) {}
+        } message: { e in
+            Text("“\(e.title)” and all older episodes of this show: \(count(episodes.count { ($0.date ?? .distantPast) <= (e.date ?? .distantPast) && !store.data.isPlayed($0) }, "episode")). Your notes stay.")
+        }
         .sheet(isPresented: $setting) { ShowSettingsSheet(show: show, onRemoved: onRemoved).notSavedAlert().testLook() }
     }
 
     private func row(_ e: FeedEpisode, notes: Int) -> some View {
         let mark = store.data.episode(e.id)
         let state = downloads.state(of: e.id)
-        let played = mark?.played == true, queued = store.data.queue.contains(e.id)
+        let played = store.data.isPlayed(e), queued = store.data.queue.contains(e.id)
         let isCurrent = player.current?.id == e.id
         return Button { player.play(e) } label: {
             HStack(spacing: 8) {
@@ -197,6 +344,7 @@ struct ShowPage: View {
             case .none, .failed: Button { downloads.fetch(e) } label: { Label("Download", systemImage: "arrow.down.circle") }
             }
             Button { setPlayed(e, !played) } label: { Label(played ? "Mark not played" : "Mark played", systemImage: played ? "circle" : "checkmark") }
+            if e.date != nil { Button { markUpTo = e } label: { Label("This and all older played", systemImage: "checkmark.circle") }.accessibilityIdentifier("episode-older-played") }
         }
     }
 
@@ -211,10 +359,11 @@ struct ShowPage: View {
 
 /// The grey line and the bar of an episode. A view of its own: only the one in the player follows the seconds, not the whole list.
 private struct HeardLine: View {
+    @Environment(Store.self) private var store
     @Environment(Player.self) private var player
     var episode: FeedEpisode, mark: EpisodeMark?, isCurrent: Bool
     var body: some View {
-        let at = isCurrent ? player.position : mark?.position ?? 0, played = mark?.played == true
+        let at = isCurrent ? player.position : mark?.position ?? 0, played = store.data.isPlayed(episode)
         Text(EpisodeLine.text(date: episode.date, duration: episode.duration, position: at, played: played) + (episode.isVideo ? " · video" : "") + (isCurrent ? " · in the player" : ""))
             .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         if let part = EpisodeLine.part(position: at, duration: episode.duration > 0 ? episode.duration : mark?.duration ?? 0, played: played) { HeardBar(part: part) }
@@ -232,11 +381,16 @@ struct ShowSettingsSheet: View {
     @State private var opening: Double
     @State private var end: Double
     @State private var asksRemove = false
+    @State private var tells: Bool
+    @State private var group: String
+    @State private var ownGroup = ""
+    @State private var tellProblem: String?
 
     init(show: Show, onRemoved: @escaping () -> Void) {
         self.show = show; self.onRemoved = onRemoved
         _bySelf = State(initialValue: show.downloadsBySelf); _speed = State(initialValue: show.speed)
         _opening = State(initialValue: show.skipStart); _end = State(initialValue: show.skipEnd)
+        _tells = State(initialValue: show.tells); _group = State(initialValue: show.group)
     }
 
     var body: some View {
@@ -247,6 +401,23 @@ struct ShowSettingsSheet: View {
                 } footer: {
                     Text("The newest \(count(store.data.settings.downloadsPerShow, "episode")) of this show \(store.data.settings.downloadsPerShow == 1 ? "is" : "are") kept on the iPhone.")
                 }
+                Section {
+                    Toggle("Tell me of a new episode", isOn: $tells).tint(Theme.shows).accessibilityIdentifier("show-tells")
+                } footer: { Text(tells ? tellProblem ?? "A message on the iPhone. iOS decides how often the app may look, so it can come some hours late." : "No message now.") }
+                .task(id: tells) {
+                    #if os(iOS)
+                    if tells { tellProblem = await Notices.problem() }
+                    #endif
+                }
+                Section {
+                    Picker("Group", selection: $group) {
+                        Text("None").tag("")
+                        ForEach(groups, id: \.self) { Text($0).tag($0) }
+                        Text("A new one …").tag(Self.newGroup)
+                    }
+                    .accessibilityIdentifier("show-group")
+                    if group == Self.newGroup { TextField("Name of the group", text: $ownGroup, prompt: Text("Sunday walk")).labelsHidden().multilineTextAlignment(.leading).textFieldStyle(.seen).accessibilityIdentifier("show-group-name") }
+                } footer: { Text("Shows stand in groups when you choose By group on the Shows page.") }
                 Section {
                     Toggle("Its own speed", isOn: Binding(get: { speed != nil }, set: { speed = $0 ? store.data.settings.speed : nil })).tint(Theme.shows).accessibilityIdentifier("show-own-speed")
                     if let now = speed {
@@ -266,7 +437,7 @@ struct ShowSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).accessibilityIdentifier("show-settings-cancel") }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { if store.editShow(show.id, { $0.downloadsBySelf = bySelf; $0.speed = speed; $0.skipStart = opening; $0.skipEnd = end }) { dismiss() } }
+                    Button("Save") { save() }
                         .mainButton(Theme.shows).accessibilityIdentifier("show-settings-save")
                 }
             }
@@ -279,6 +450,22 @@ struct ShowSettingsSheet: View {
         .screenID("show-settings-screen")
     }
     private func value(_ title: String, _ now: String) -> some View { HStack { Text(title); Spacer(minLength: 8); Text(now).monospacedDigit().foregroundStyle(.secondary) } }
+    private static let newGroup = "\u{0}new"
+    /// The group it has now keeps its spelling, so that the choice shows it.
+    private var groups: [String] {
+        let all = ShowGroups.names(store.data.liveShows), mine = show.group.trimmed
+        return mine.isEmpty ? all : all.map { $0.lowercased() == mine.lowercased() ? show.group : $0 }
+    }
+    private func save() {
+        // A new name that only differs in capitals is the group that is there.
+        let typed = ownGroup.trimmed
+        let g = group == Self.newGroup ? groups.first { $0.lowercased() == typed.lowercased() } ?? typed : group
+        guard store.editShow(show.id, { $0.downloadsBySelf = bySelf; $0.speed = speed; $0.skipStart = opening; $0.skipEnd = end; $0.tells = tells; $0.group = g }) else { return }
+        #if os(iOS)
+        if tells, !show.tells { Notices.begin(showID: show.id) }
+        #endif
+        dismiss()
+    }
     private func seconds(_ s: Double) -> String { s <= 0 ? "Off" : TimeText.text(s) }
 }
 
@@ -296,6 +483,8 @@ struct AddShowSheet: View {
     @State private var chosen: [FoundShow] = []
     @State private var address = ""
     @State private var addressLine: String?
+    private struct Idea: Identifiable { var ask: Suggest.Ask; var shows: [FoundShow]; var id: String { ask.id } }
+    @State private var ideas: [Idea] = []
 
     var body: some View {
         NavigationStack {
@@ -315,6 +504,15 @@ struct AddShowSheet: View {
                     }
                     ForEach(found) { f in result(f) }
                 } header: { PartHeading(text: "Search by name", symbol: "magnifyingglass", colour: Theme.shows) }
+                if searchedFor.isEmpty, !ideas.isEmpty {
+                    Section {
+                        ForEach(ideas) { idea in
+                            HStack(spacing: 8) { IconBadge(symbol: idea.ask.topic.symbol, colour: Theme.shows, size: 24); Text(idea.ask.topic.title).font(.subheadline.weight(.semibold)) }
+                            ForEach(idea.shows) { f in result(f) }
+                        }
+                    } header: { PartHeading(text: "From what you keep notes on", symbol: "lightbulb.fill", colour: Theme.shows) } footer: { Text("Apple’s podcast list, searched with one plain word for each topic. Nothing from your notes leaves the iPhone.") }
+                    .accessibilityIdentifier("add-ideas")
+                }
                 Section {
                     TextField("Feed address", text: $address, prompt: Text(verbatim: "https://feeds.example.com/show")).labelsHidden().multilineTextAlignment(.leading).textFieldStyle(.seen).addressPad().accessibilityIdentifier("add-address")
                     if let addressLine { Text(addressLine).font(.subheadline).foregroundStyle(.secondary).accessibilityIdentifier("add-address-problem") }
@@ -332,6 +530,15 @@ struct AddShowSheet: View {
         .macSheet(width: 480, height: 520)
         .interactiveDismissDisabled(!chosen.isEmpty || !address.trimmed.isEmpty)
         .task { if !words.isEmpty { search() } }
+        .task {
+            let asks = Suggest.asks(store.data.liveNotes.map { (TopicBook.of($0), $0.language) })
+            var seen = Set(store.data.liveShows.map(\.id))
+            for a in asks {
+                let found = await feeds.search(a.word).filter { seen.insert($0.id).inserted }.prefix(4)
+                if Task.isCancelled { return }
+                if !found.isEmpty { ideas.append(Idea(ask: a, shows: Array(found))) }
+            }
+        }
         .screenID("add-show-screen")
     }
 

@@ -158,7 +158,7 @@ public enum PlainFolder {
                 let day = g.episodeDate.map { d -> String in let c = calendar.dateComponents([.year, .month, .day], from: d); return String(format: "%04d-%02d-%02d ", c.year ?? 0, c.month ?? 0, c.day ?? 0) } ?? ""
                 var t = "# " + Paragon.oneLine(g.episodeTitle) + "\n\n" + Paragon.oneLine(title) + (g.episodeDate.map { ", " + DayText.short($0, calendar: calendar) } ?? "") + "\n"
                 for n in g.notes {
-                    let sound = n.clipFile.isEmpty ? nil : "Sounds/" + n.id + ".m4a"
+                    let sound = !n.hasSound ? nil : "Sounds/" + n.id + ".m4a"
                     if let sound { sounds.append(Sound(clip: n.clipFile, path: folder + "/" + sound)) }
                     t += "\n" + Markdown.note(n, sound: sound)
                 }

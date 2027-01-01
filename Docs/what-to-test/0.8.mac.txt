@@ -1,0 +1,5 @@
+Podcast Notes 0.5 to 0.8 in one go.
+On the Mac:
+1. Notes: order, filter, archive and bin.
+2. Settings, Send and share: a folder in Obsidian, and Hand over everything.
+3. Settings, Colours, and the calm look after dark.

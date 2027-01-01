@@ -213,7 +213,7 @@ private struct PictureSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
-                    if let image { Image(decorative: image, scale: 3).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).frame(maxWidth: 380).accessibilityLabel("Picture of the note").accessibilityIdentifier("picture-image") }
+                    if let image { Image(image, scale: 3, label: Text("Picture of the note")).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).frame(maxWidth: 380).accessibilityIdentifier("picture-image") }
                     Toggle("With the words", isOn: $withWords).tint(Theme.note).frame(maxWidth: 380).accessibilityIdentifier("picture-words")
                 }
                 .padding(14).frame(maxWidth: .infinity)

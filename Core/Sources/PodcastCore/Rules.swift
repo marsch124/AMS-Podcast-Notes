@@ -75,7 +75,9 @@ public enum SearchPlace: String, CaseIterable, Sendable {
     case everything
     /// What he said right after the press and what he wrote himself.
     case comments
-    public var title: String { self == .everything ? "Everything" : "My comments" }
+    /// The episodes of all his shows, not the notes.
+    case episodes
+    public var title: String { switch self { case .everything: "Everything"; case .comments: "My comments"; case .episodes: "Episodes" } }
 }
 
 public enum NoteSearch {

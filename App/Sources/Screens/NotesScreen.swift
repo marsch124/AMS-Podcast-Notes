@@ -88,7 +88,7 @@ struct NotesScreen: View {
             page
                 #if os(macOS)
                 .searchable(text: $query, placement: .sidebar, prompt: "Search your notes")
-                .searchScopes($look) { ForEach(SearchPlace.allCases, id: \.self) { Text($0.title).tag($0) } }
+                .searchScopes($look) { ForEach([SearchPlace.everything, .comments], id: \.self) { Text($0.title).tag($0) } }
                 .navigationSplitViewColumnWidth(min: 300, ideal: 340, max: 460)
                 #else
                 .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)

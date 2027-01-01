@@ -19,14 +19,22 @@ extension Color {
 
 enum Theme {
     /// Listen (the player) · Notes (the list) · one note · Shows and Queue · the Keep button · Settings · a real failure.
-    static let listen = paint(Paint.listen), notes = paint(Paint.notes), note = paint(Paint.note), shows = paint(Paint.shows)
-    static let keep = paint(Paint.keep), settings = paint(Paint.settings), alarm = paint(Paint.alarm)
+    /// All but Keep and the failure are his to choose (`Palette`).
+    static var listen: Color { of(.listen) }
+    static var notes: Color { of(.notes) }
+    static var note: Color { of(.note) }
+    static var shows: Color { of(.shows) }
+    static var settings: Color { of(.settings) }
+    static let keep = raw(Paint.keep), alarm = raw(Paint.alarm)
+    private static func of(_ p: PaintPart) -> Color { Palette.shared.colours[p] ?? raw(p.standard.pair) }
     /// The gold on a coloured or dark page: the Keep button and the marks of the player.
     static let keepBright = Color(hex: "FFC53D")
     static let corner: CGFloat = 12
 
     /// A colour of the paint box: its day value by day, its night value at night.
-    static func paint(_ p: Paint.Pair) -> Color {
+    /// A part's first colour stands for the colour he chose for that part.
+    static func paint(_ p: Paint.Pair) -> Color { PaintPart.allCases.first { $0.standard.pair == p }.map(of) ?? raw(p) }
+    static func raw(_ p: Paint.Pair) -> Color {
         #if canImport(UIKit)
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: p.night)) : UIColor(Color(hex: p.day)) })
         #else
@@ -265,5 +273,5 @@ struct TestLook: ViewModifier {
         let v = LaunchArg.value("-look")
         return v == "dark" ? .dark : v == "light" ? .light : nil
     }()
-    func body(content: Content) -> some View { content.preferredColorScheme(TestLook.forced) }
+    func body(content: Content) -> some View { content.preferredColorScheme(TestLook.forced ?? (Palette.shared.isEvening ? .dark : nil)) }
 }

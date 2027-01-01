@@ -104,6 +104,6 @@ public extension Library {
     /// The sound files of notes that left the bin a week ago and of no note that is still there.
     func soundsToClear(now: Date) -> [String] {
         let used = Set(notes.items.filter { !$0.isRemoved || now.timeIntervalSince($0.removedAt ?? now) < Double(Bin.soundDays) * 86_400 }.map(\.id))
-        return notes.items.filter { !used.contains($0.id) }.map(\.id)
+        return notes.items.filter { !used.contains($0.id) || $0.soundGoneAt != nil }.map(\.id)
     }
 }

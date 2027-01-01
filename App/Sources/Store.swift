@@ -184,7 +184,11 @@ final class Store {
         if let own { data = Library.merged(data, own) }
         // No first-start seed: a real first start is EMPTY. Only `-sample` fills the (temporary) data with the sample.
         // `-empty` shows the very first start.
-        if Store.isSample { data = args.contains("-empty") ? Library() : Sample.library() }
+        if Store.isSample {
+            data = args.contains("-empty") ? Library() : Sample.library()
+            if let o = LaunchArg.value("-order") { data.settings.showOrder = o }
+            if LaunchArg.has("-grid") { data.settings.showGrid = true }
+        }
         if isTestRun && args.contains("-needsUpdate") { data.format = Library.currentFormat + 1 }
         if isTestRun && args.contains("-saveProblem") { saveProblem = "The file could not be written." }
         if !isTestRun {
@@ -715,6 +719,8 @@ final class Store {
         var made: EpisodeMark?
         return changeQuietly { made = $0.remember(episode) } ? made : nil
     }
+    /// This episode and all older ones of its show are played.
+    @discardableResult func markPlayed(upTo e: FeedEpisode) -> Bool { change { $0.markPlayed(upTo: e) } }
     /// Where he stopped, played or not: the player says it often, so it is written 0.4 s after the last change.
     func editEpisode(_ id: String, _ body: (inout EpisodeMark) -> Void) {
         guard let old = data.episode(id) else { return }
@@ -779,8 +785,16 @@ final class Store {
         n.look()
         _ = changeQuietly { $0.notes.put(n) }
     }
+    /// Sounds older than a year, when he wants that: marked in the note first, then the files go.
+    func retireOldSounds(clears: Bool = true) {
+        guard data.settings.soundsForAYear, !needsUpdate, isTestRun || (sharedFileRead && data.counts.unreadable == 0) else { return }
+        let old = data.soundsToRetire(now: AppClock.now)
+        if !old.isEmpty { _ = changeQuietly { d in for var n in old { n.soundGoneAt = .stamp; n.touch(.stamp); d.notes.put(n) } } }
+        if clears { clearOldSounds() }
+    }
     /// Once a start, when the shared file is read: the sound of notes that left the bin a week ago goes.
     private func clearOldSounds() {
+        retireOldSounds(clears: false)
         guard !isTestRun, sharedFileRead, !needsUpdate, data.counts.unreadable == 0, let folder = clipsFolder else { return }
         let ids = data.soundsToClear(now: Date())
         guard !ids.isEmpty else { return }

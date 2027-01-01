@@ -31,6 +31,8 @@ final class Feeds {
     /// Raised when a feed's list holds something new (2 = the shows' own transcripts, 3 = chapters and texts): every feed is then read afresh once.
     private static let reads = 3
 
+    /// Told after each feed that was read.
+    @ObservationIgnored var onRead: ((Show, [FeedEpisode]) -> Void)?
     private let store: Store
     private let downloads: Downloads
     private static let lastKey = "feedsLastRefreshed"
@@ -89,6 +91,7 @@ final class Feeds {
             problems[show.id] = nil
             marks[show.id]?.readAt = Date()
             downloads.fetchBySelf(show: now, episodes: lists[show.id] ?? [])
+            onRead?(now, lists[show.id] ?? [])
         case .feed(let feed, let etag, let modified):
             let list = feed.episodes(for: now)
             problems[show.id] = nil
@@ -104,6 +107,7 @@ final class Feeds {
                 if !feed.language.isEmpty { s.language = feed.language }
             }
             downloads.fetchBySelf(show: store.data.show(show.id) ?? now, episodes: list)
+            onRead?(store.data.show(show.id) ?? now, list)
         case .problem(let why):
             problems[show.id] = why
         }
@@ -133,6 +137,35 @@ final class Feeds {
             UserDefaults.standard.set(lastRefreshed, forKey: Feeds.lastKey)
         }
         downloads.tidy()
+    }
+
+    /// In the background: only the shows he wants to be told of, six at a time (iOS gives about half a minute).
+    func readTold() async {
+        guard Engine.plays else { return }
+        for _ in 0..<100 where !loaded { try? await Task.sleep(for: .milliseconds(50)) }
+        guard loaded else { return }
+        var rest = store.data.liveShows.filter(\.tells)[...]
+        while !rest.isEmpty, !Task.isCancelled {
+            let batch = rest.prefix(6); rest = rest.dropFirst(6)
+            await withTaskGroup(of: Void.self) { group in for s in batch { group.addTask { await self.refresh(show: s) } } }
+        }
+    }
+
+    /// Episodes of all his shows by word: in the title, the show's name or the text. At most a hundred, the best first, then the newest.
+    func searchEpisodes(_ query: String) async -> [FeedEpisode] {
+        let words = EpisodeSearch.words(query)
+        guard !words.isEmpty else { return [] }
+        let shows = store.data.liveShows.map { (id: $0.id, title: $0.title, list: episodes(for: $0)) }, sample = Store.isSample
+        let work = Task.detached(priority: .userInitiated) { () -> [FeedEpisode] in
+            var hits: [(e: FeedEpisode, rank: Int)] = []
+            for s in shows {
+                if Task.isCancelled { return [] }
+                let texts = sample ? [:] : LocalFile.read([String: String].self, Feeds.textsURL(s.id)) ?? [:]
+                for e in s.list { let r = EpisodeSearch.rank(e, show: s.title, text: texts[e.key] ?? "", words: words); if r > 0 { hits.append((e, r)) } }
+            }
+            return hits.sorted { ($0.rank, $0.e.date ?? .distantPast) > ($1.rank, $1.e.date ?? .distantPast) }.prefix(100).map(\.e)
+        }
+        return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
     }
 
     /// Apple's podcast search, by name.

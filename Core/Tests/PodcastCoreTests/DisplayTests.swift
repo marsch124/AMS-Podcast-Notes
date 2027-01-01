@@ -38,8 +38,8 @@ final class DisplayTests: XCTestCase {
 
     func testShowAndEpisodeLines() {
         let show = Sample.morning, list = Sample.feedEpisodes(for: show), lib = Sample.library()
-        // One is being listened to, one is played, one is untouched.
-        XCTAssertEqual(ShowLine.newCount(list, addedAt: show.addedAt) { lib.episode($0) }, 1)
+        // One is being listened to, one is played, two are untouched.
+        XCTAssertEqual(ShowLine.newCount(list, addedAt: show.addedAt) { lib.episode($0) }, 2)
         // Nothing that came out before the show was added counts as new.
         XCTAssertEqual(ShowLine.newCount(list, addedAt: Sample.now) { _ in nil }, 0)
         XCTAssertEqual(ShowLine.text(new: 3, last: dec12, now: now, calendar: utc), "3 new · last 12 Dec")

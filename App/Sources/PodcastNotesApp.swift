@@ -10,6 +10,9 @@ struct PodcastNotesApp: App {
     @UIApplicationDelegateAdaptor(EngineAppDelegate.self) private var engineDelegate
     #endif
 
+    #if os(iOS)
+    @Environment(\.scenePhase) private var phase
+    #endif
     var body: some Scene {
         #if os(macOS)
         Window("AMS Podcast Notes", id: "main") { root.frame(minWidth: 760, minHeight: 520) }
@@ -20,6 +23,8 @@ struct PodcastNotesApp: App {
         Window("What's new", id: "news") { NavigationStack { WhatsNewView() }.testLook() }.defaultSize(width: 520, height: 700)
         #else
         WindowGroup { root }
+            .backgroundTask(.appRefresh(Notices.task)) { await parts.feeds.readTold(); await parts.notices.plan() }
+            .onChange(of: phase) { _, now in if now == .background { parts.notices.plan() } }
         #endif
     }
     private var root: some View { RootView().appParts(parts).testLook() }
@@ -38,6 +43,9 @@ final class AppParts {
     let player: Player
     let facts: EpisodeFacts
     let out: SendOut
+    #if os(iOS)
+    let notices: Notices
+    #endif
 
     init() {
         store = Store()
@@ -53,6 +61,11 @@ final class AppParts {
         facts = EpisodeFacts(feeds: feeds, downloads: downloads)
         let maker = noteMaker
         out = SendOut(store: store) { maker.isMine($0) }
+        #if os(iOS)
+        notices = Notices(store: store, desk: desk)
+        let notices = self.notices
+        feeds.onRead = { notices.look(show: $0, episodes: $1) }
+        #endif
         // The Lock Screen button, Siri and the Action button come in through here (Shared/KeepIntent.swift).
         let player = self.player
         KeepDoor.keep = { player.keep(from: .intent); return player.lastKeepMessage ?? "" }
@@ -114,6 +127,9 @@ final class Desk {
             switch LaunchArg.value("-place") { case "archive": notesPlace = .archive; case "bin": notesPlace = .bin; case "show": notesPlace = .show(Sample.morning.id); default: break }
         }
     }
+    /// A show to open on the Shows page; it opens as soon as the data has it.
+    var openShowID: String?
+    func openShow(_ id: String) { showsSettings = false; showsPlayer = false; openShowID = id; part = .shows }
     /// The notes of one show.
     func openNotes(ofShow id: String) { notesPlace = .show(id); part = .notes }
     /// A link into the app.
@@ -170,6 +186,7 @@ struct RootView: View {
             .onChange(of: phase) { _, new in
                 if new == .active { store.cameToFront() } else { store.flush(); if new == .background { store.wentToBack() } }
             }
+            .modifier(FollowsLook())
             .screenID("root")
     }
 
