@@ -285,7 +285,7 @@ struct NotesScreen: View {
             HStack(spacing: 12) {
                 Artwork(address: store.data.show(id)?.artwork ?? "", seed: title, size: 64, colour: Theme.shows)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(count(n, "note")).font(.headline)
+                    Text(count(n, "note")).font(.headline).foregroundStyle(Color.primary)
                     Text("Every note from this show").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -298,7 +298,7 @@ struct NotesScreen: View {
         Section {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(filter.line).lineLimit(2)
+                    Text(filter.line).foregroundStyle(Color.primary).lineLimit(2)
                     Text(SearchCount.text(found: n, total: total)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
                 }
                 .accessibilityElement(children: .combine).accessibilityIdentifier("notes-filter-line")
@@ -329,7 +329,7 @@ struct NotesScreen: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("No notes yet").font(.headline)
+            Text("No notes yet").font(.headline).foregroundStyle(Color.primary)
             #if os(macOS)
             Text("Keep notes on the iPhone while you listen.").font(.subheadline).foregroundStyle(.secondary)
             Text("They come here through iCloud.").font(.subheadline).foregroundStyle(.secondary)
@@ -408,7 +408,8 @@ private struct BinRow: View {
     }
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(note.headline).lineLimit(3)
+            // The Mac's side list makes text without a colour of its own pale.
+            Text(note.headline).foregroundStyle(Color.primary).lineLimit(3)
             Text(Bin.line(note, now: AppClock.now) + " · " + note.showTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
     }

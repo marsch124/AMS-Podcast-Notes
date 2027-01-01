@@ -116,6 +116,7 @@ final class Store {
     /// iCloud Drive is off for the app or the device: the screen shows the way to switch it on.
     var isCloudOff: Bool { place != nil && !inCloud && (!isTestRun || LaunchArg.has("-cloudOff")) }
     /// The iCloud line in Settings.
+    var isLookingForCloud: Bool { place == nil }
     var cloudLine: String {
         guard let place else { return "Looking …" }
         return place.inCloud ? cloudState : "Off: saved on this \(Device.word) only"

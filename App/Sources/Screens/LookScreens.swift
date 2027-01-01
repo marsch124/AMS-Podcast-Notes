@@ -183,7 +183,7 @@ struct CheckScreen: View {
                             // The one word always stands at the end of the line.
                             HStack {
                                 SettingsRow(symbol: r.symbol, colour: Theme.settings, title: r.title, detail: r.detail).frame(maxWidth: .infinity, alignment: .leading)
-                                Text(r.state == .fine ? "Fine" : r.state == .open ? "Not now" : "Look here").foregroundStyle(r.state == .look ? Color.primary : .secondary).fontWeight(r.state == .look ? .semibold : .regular).fixedSize()
+                                Text(r.state == .fine ? "Fine" : r.state == .open ? (r.id == "icloud" ? "" : "Not now") : "Look here").foregroundStyle(r.state == .look ? Color.primary : .secondary).fontWeight(r.state == .look ? .semibold : .regular).fixedSize()
                             }
                         }
                     }
@@ -193,7 +193,7 @@ struct CheckScreen: View {
         }
         .formStyle(.grouped).tightPage().navigationTitle("Is all fine?").inlineTitle()
         .toolbar { ToolbarItem(placement: .primaryAction) { Button("Look again") { round += 1 }.accessibilityIdentifier("check-again") } }
-        .task(id: round) { rows = await look() }
+        .task(id: "\(round)|\(store.cloudLine)") { rows = await look() }
         .onReceive(NotificationCenter.default.publisher(for: Self.back)) { _ in round += 1 }
         .screenID("check-screen")
     }
@@ -237,7 +237,7 @@ struct CheckScreen: View {
         }
         #endif
         let line = store.localProblem ?? store.saveProblem ?? store.storageNotice
-        out.append(Row(id: "icloud", symbol: "icloud.fill", title: "iCloud", detail: line ?? store.cloudLine, state: line == nil ? .fine : .look))
+        out.append(Row(id: "icloud", symbol: "icloud.fill", title: "iCloud", detail: line ?? store.cloudLine, state: line != nil ? .look : store.isLookingForCloud ? .open : .fine))
         return out
     }
 }
