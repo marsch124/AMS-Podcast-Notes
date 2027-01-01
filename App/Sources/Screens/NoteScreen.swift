@@ -19,6 +19,7 @@ struct NoteScreen: View {
     @State private var asksRemove = false
     @State private var asksAgain = false
     @State private var paragonLine: String?
+    @State private var sending: SendSheet?
 
     var body: some View {
         Group {
@@ -68,7 +69,7 @@ struct NoteScreen: View {
         .buttonStyle(.borderless)
         #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { ShareLink(item: ShareText.text(note)).accessibilityIdentifier("note-share") }
+            ToolbarItem(placement: .primaryAction) { sendMenu(note) }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Change the title", systemImage: "textformat") { desk.writing = NoteWriting(id: note.id, what: .title) }.accessibilityIdentifier("note-title-edit")
@@ -84,7 +85,10 @@ struct NoteScreen: View {
             }
         }
         .tint(Theme.note)
+        .sendSheets($sending, note: note)
         .onAppear {
+            AnnaBook.address = store.data.settings.anna
+            for s in SendSheet.allCases where PictureArgs.sheet("send" + s.rawValue) { sending = s }
             for what in NoteWriting.What.allCases where PictureArgs.sheet(what == .own ? "words" : what == .words ? "correct" : "title") { desk.writing = NoteWriting(id: note.id, what: what) }
             if Store.isSample, LaunchArg.has("-hear") { clips.play(note) }
         }
@@ -146,6 +150,7 @@ struct NoteScreen: View {
                     .accessibilityLabel(playing ? "Stop" : "Play this bit again").accessibilityHint(has ? "" : "Not ready yet").accessibilityIdentifier("note-play")
                 tile("Copy", "doc.on.doc.fill", Theme.note) { Clipboard.copy(ShareText.text(note)); store.say("Copied") }.accessibilityIdentifier("note-copy")
                 tile("PARAGON", "arrow.up.forward.app.fill", Theme.note) { toParagon(note) }.accessibilityLabel("To PARAGON").accessibilityIdentifier("note-paragon")
+                tile("Anna", "message.fill", Theme.note) { toAnna(note) }.accessibilityLabel("Send to Anna").accessibilityIdentifier("note-anna")
                 #if os(iOS)
                 tile("Episode", "headphones", Theme.note) { openEpisode(note) }.accessibilityLabel("Open the episode here").accessibilityIdentifier("note-open-episode")
                 #endif
@@ -180,6 +185,47 @@ struct NoteScreen: View {
                 }
             } header: { SmallHeading(text: "What I said", colour: Theme.note).accessibilityIdentifier("note-comment") }
         }
+    }
+
+    /// Everywhere else it can go.
+    private func sendMenu(_ note: Note) -> some View {
+        let others = store.data.liveNotes.filter { $0.episodeID == note.episodeID }
+        return Menu {
+            ShareLink(item: ShareText.text(note)) { Label("Share the words", systemImage: "square.and.arrow.up") }
+            Button("Share as a picture", systemImage: "photo") { sending = .picture }.accessibilityIdentifier("send-picture")
+            Button("Apple Notes", systemImage: "note.text.badge.plus") {
+                #if os(macOS)
+                if !AppleNotes.add(ShareText.text(note)) { store.say("Apple Notes did not open. Use Share the words.") }
+                #else
+                sending = .apps
+                #endif
+            }
+            .accessibilityIdentifier("send-notes")
+            Divider()
+            Button("Task in PARAGON", systemImage: "checklist") { sending = .task }.accessibilityIdentifier("send-task")
+            if others.count > 1 {
+                Button("All \(others.count) notes of this episode to PARAGON", systemImage: "square.stack.3d.up") {
+                    guard let url = URL(string: Paragon.noteLink(Paragon.digest(others))) else { return }
+                    openURL(url) { opened in paragonLine = opened ? nil : "PARAGON is not on this device" }
+                }
+                .accessibilityIdentifier("send-episode")
+            }
+            #if os(iOS)
+            Button("Book tip to Reading Companion", systemImage: "book") { sending = .book }.accessibilityIdentifier("send-book")
+            #endif
+        } label: { Label("Send", systemImage: "square.and.arrow.up") }.accessibilityIdentifier("note-share")
+    }
+    /// One tap: a message to her with the note in it. The first time it asks for her number.
+    private func toAnna(_ note: Note) {
+        let address = store.data.settings.anna
+        AnnaBook.address = address
+        if address.isEmpty { sending = .anna; return }
+        guard Messages.canSend else { store.say("This device cannot send messages."); return }
+        #if os(iOS)
+        sending = .message
+        #else
+        if !Messages.open(to: address, text: ShareText.text(note)) { store.say("Messages did not open.") }
+        #endif
     }
 
     private func toParagon(_ note: Note) {

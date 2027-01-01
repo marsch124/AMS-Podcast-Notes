@@ -292,13 +292,13 @@ struct NotesScreen: View {
 
     @ViewBuilder private func row(_ note: Note) -> some View {
         if let mark = mark(note.id) {
-            Button { mark.wrappedValue.toggle() } label: { HStack(spacing: 8) { ChosenMark(on: mark.wrappedValue); NoteRow(note: note, byDate: byDate) } }
+            Button { mark.wrappedValue.toggle() } label: { HStack(spacing: 8) { ChosenMark(on: mark.wrappedValue); NoteRow(note: note, byDate: byDate, saysArchive: isShow) } }
                 .buttonStyle(.plain).accessibilityAddTraits(mark.wrappedValue ? .isSelected : []).accessibilityIdentifier("choose-\(note.id)")
         } else if isWide {
-            NoteRow(note: note, byDate: byDate).tag(note.id).noteActions(note).accessibilityIdentifier("note-\(note.id)")
+            NoteRow(note: note, byDate: byDate, saysArchive: isShow).tag(note.id).noteActions(note).accessibilityIdentifier("note-\(note.id)")
         } else {
             // Simultaneous, so that "Not looked at" keeps the row while he reads it.
-            NavigationLink(value: note.id) { NoteRow(note: note, byDate: byDate) }
+            NavigationLink(value: note.id) { NoteRow(note: note, byDate: byDate, saysArchive: isShow) }
                 .onChange(of: path) { _, p in if p == [note.id] { opened.insert(note.id) } }
                 .noteActions(note).accessibilityIdentifier("note-\(note.id)")
         }
@@ -343,6 +343,7 @@ private struct EpisodeHead: View {
 private struct NoteRow: View {
     var note: Note
     var byDate: Bool
+    var saysArchive = false
     @Environment(Store.self) private var store
     @Environment(NoteMaker.self) private var noteMaker
     @Environment(\.colorScheme) private var scheme
@@ -355,6 +356,7 @@ private struct NoteRow: View {
                 if let line = note.firstLine { Text(line).foregroundStyle(scheme == .dark ? Color.white : Color.black).lineLimit(2) }
                 if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
                 if byDate { Text(note.showTitle + " · " + note.episodeTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+                if note.archived, saysArchive { Text("In the archive").font(.subheadline).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
             if note.isNew { NewDot() }
@@ -384,7 +386,7 @@ private struct BinRow: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(note.headline).lineLimit(3)
-            Text(note.showTitle + " · " + Bin.line(note, now: AppClock.now)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            Text(Bin.line(note, now: AppClock.now) + " · " + note.showTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
         }
     }
 }

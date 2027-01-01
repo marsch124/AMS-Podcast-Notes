@@ -1,0 +1,5 @@
+Podcast Notes 0.6: send and share.
+On the Mac:
+1. Settings, Send and share: choose a folder in Obsidian.
+2. Same page: Hand over everything.
+3. Open a note, button with the arrow: picture, Apple Notes, task in PARAGON.

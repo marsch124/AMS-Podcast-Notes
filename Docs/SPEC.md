@@ -1,9 +1,9 @@
 # AMS Podcast Notes — specification
 
-Version 0.5. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
+Version 0.6. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
 
 ## Data
-- One shared file, `library.json` (format 4; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
+- One shared file, `library.json` (format 5; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
 - The file holds: shows, the episodes he touched (played, queued, kept a note in), notes, the queue, settings, the names he taught. The full episode lists of the feeds and the downloaded audio stay on each device.
 - Every record has an id, the moment of its last change and, when removed, a tombstone. Two devices' copies are merged record by record: the newer change wins; a removal wins over any change made elsewhere without knowing; only "put back" (Undo, or a safety copy) lifts it.
 - A note's words (made by the iPhone) and his own words (typed later) each carry their own time: when one device fills the words and another edits his own words, both stay. The same holds for his title and his corrected words (each its own time).
@@ -33,6 +33,17 @@ Version 0.5. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Copy, share and PARAGON get: his title, summary, the words in quotation marks, "Said right after: …", "My words: …", then show — episode (date), at the time. PARAGON also gets the link `amspodcastnotes://note/<id>`.
 - `Bring in.json` in the iCloud folder (a list of `{ "title", "feed" }`): each show is added once, then the file is renamed `Brought in.json`.
 - Feeds: RSS 2.0 with iTunes tags. An episode without sound is left out. https is asked first; http only for an address given as http.
+
+## Sending (since 0.6)
+- Task in PARAGON: the words (the note's line at first), then a link to the note and, with a date, ">2027-02-03" as PARAGON writes it; PARAGON's capture link, target Inbox. PARAGON opens.
+- All notes of an episode: one entry (not a task) in PARAGON's Inbox, on one line: the episode, then each note's time as a link, its line and his own words. PARAGON makes no page of its own for something handed in from outside.
+- Every note by itself (off at first): only notes kept after the switch, once the words are there or only the sound can be kept. The iPhone that took the note adds one line to PARAGON's waiting list (`capture-outbox.jsonl` in PARAGON's shared folder); PARAGON files it when it opens. Sent once: a mark in the note (`sentAt`) and a list on the device. Changes made later are not sent again. Without PARAGON the notes wait, and Settings says so.
+- Anna: her number or address is asked once and lies in the shared file (his own iCloud only). Apple's message page opens with the note's text; he presses Send.
+- Book tip (iPhone, iPad): the title found in the words, to be changed; it is added to the list from which Reading Companion takes wishes (`pending-wishes.json` in its shared folder). A list that cannot be read is left alone.
+- Apple Notes: the Mac opens Apple's own "new note" page. The iPhone has no such door: a share page with the apps opens, he chooses Notes.
+- Picture: 380 points wide at three times the size, PNG, drawn on the device; the words (up to 420 letters) can be left out. The file is removed when the page closes.
+- Obsidian: a folder chosen on ONE device (kept on that device only). One Markdown file a show, rewritten a few seconds after a change, only when it says something else. Written only when the file is absent or carries the app's own mark and this show's id; another file with the same name is left alone and the next name ("… 2") is taken. Everything under "## My own lines" stays as he wrote it. A file still in iCloud is waited for. A show renamed by its feed starts a new file; the old one stays.
+- Hand over everything: a new folder "Podcast Notes 1 Jan 2027" in the place he chooses: a folder for each show with one Markdown text per episode, `Sounds/`, and `My shows.md` with the feed addresses. Nothing that is there is overwritten. Sounds still in iCloud get two minutes in all; what is missing is counted and said.
 
 ## The press
 - What keeps a note: the Keep button (player, small player), the "previous track" command (AirPods triple press, Garmin back, car back; or, when Settings › How to press says Double press, the "next track" command), the bookmark command, and one intent used by the Lock Screen / Control Centre control, Siri and the Action button.
@@ -84,7 +95,7 @@ Version 0.5. The marks and colours: "Signs in this app" in How it works (`Guide.
 - A note counts as looked at when he opens it; the one iPad and Mac open by themselves after three seconds.
 - Swipe to the right: Copy, PARAGON; to the left: Remove, Archive. The same by holding (right click on the Mac). Remove asks nothing: Undo for 10 seconds, then the bin.
 - Choose several: Copy, Share, PARAGON, Archive, Remove for all chosen; in the bin: Put back.
-- One note: the episode, the one line, then Play, Copy, PARAGON and Episode (not on the Mac); the words, his comment, his own words. Share is at the top right; behind the three dots: Change the title, Make the words again (iPhone, iPad), Remove.
+- One note: the episode, the one line, then Play, Copy, PARAGON, Anna and Episode (not on the Mac); the words, his comment, his own words. All ways to send are at the top right; behind the three dots: Change the title, Make the words again (iPhone, iPad), Remove.
 - The words: a tap on a word plays from there, the word being said is lit (blue), names are bold and violet. Under them: what a tap does, "From the show's own transcript", "Corrected by you". Notes from before 0.3 have no word times until their words are made again.
 - Correct a word: one page with the whole text; "Put back the words as they were heard"; the names it can learn, each with a switch (off until he turns it on).
 - My own words, the title and a correction: typed text is also kept on this device until Save or Cancel, and offered again ("From last time, not saved yet") when the app ended in between. If the stored words changed meanwhile, both texts stay, the other device's first. If the note was removed meanwhile, the page stays open with "Copy my words".
@@ -97,4 +108,4 @@ Version 0.5. The marks and colours: "Signs in this app" in How it works (`Guide.
 - No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
 
 ## Start words for pictures and tests (all need `-sample`; on the Mac joined, `-note:first`)
-`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-place archive|bin|show` · `-choose` · `-period week|month|year` · `-topic <id>` · `-sheet counts` · `-look light|dark` · `-empty`.
+`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-place archive|bin|show` · `-choose` · `-period week|month|year` · `-topic <id>` · `-sheet counts|sendtask|sendpicture|sendbook|sendanna` · `-page send` · `-obsidian` · `-look light|dark` · `-empty`.

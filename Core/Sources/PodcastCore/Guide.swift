@@ -3,7 +3,7 @@ import Foundation
 // "How it works" as data, so a test can check it (one picture and 2 to 5 short sentences a part). A line describes
 // only what is on a screen in this version.
 public enum Guide {
-    public static let appVersion = "0.5"
+    public static let appVersion = "0.6"
     public struct Sign: Sendable, Equatable, Identifiable { public let id, symbol: String; public let paint: Paint.Pair; public let name, meaning: String }
     /// A numbered circle on a picture, in points of the picture.
     public struct Mark: Sendable, Equatable { public let n: Int; public let x, y: Double }
@@ -69,8 +69,19 @@ public enum Guide {
         ]),
         Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, picture: "note", marks: [Mark(n: 1, x: 12, y: 160), Mark(n: 2, x: 12, y: 221), Mark(n: 3, x: 272, y: 28)], lines: [
             n(1, "One line sums the note up."),
-            n(2, "Hear the bit again, copy it, send it to PARAGON, or open the episode."),
-            n(3, "Share; behind the three dots: title, words again, Remove."),
+            n(2, "Hear the bit again, copy it, send it to PARAGON or Anna, open the episode."),
+            n(3, "All ways to send; behind the three dots: title, archive, Remove."),
+        ]),
+        Part(id: "send", title: "Send a note", symbol: "square.and.arrow.up.fill", paint: Paint.note, picture: "send", marks: [], lines: [
+            l("The button with the arrow lists every way: words, picture, Notes, task, book tip."),
+            l("A task goes to PARAGON with its date and a link back to the note."),
+            l("Anna opens a message with the note in it; you press Send."),
+        ]),
+        Part(id: "sendself", title: "Send by itself", symbol: "folder.fill", paint: Paint.settings, picture: "sendself", marks: [], lines: [
+            l("All this is in Settings, Send and share."),
+            l("Every new note can go to PARAGON once its words are there."),
+            l("Obsidian gets one file for each show, in a folder you choose."),
+            l("Hand over everything writes all notes and sounds as plain files."),
         ]),
         Part(id: "words", title: "The words of a note", symbol: "character.cursor.ibeam", paint: Paint.note, picture: "words", marks: [Mark(n: 1, x: 12, y: 108), Mark(n: 2, x: 12, y: 263)], lines: [
             n(1, "Tap a word to hear it from there; the word being said is lit."),

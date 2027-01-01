@@ -7,6 +7,22 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 }
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
+        ChangeEntry(version: "0.6", date: "1 Jan 2027", new: [
+            "Task in PARAGON: make a task out of a note, with a date. It goes to the Inbox and has a link back to the note.",
+            "Every new note can go to PARAGON by itself. It is off; switch it on in Settings, Send and share.",
+            "All notes of an episode go to PARAGON as one entry, each with its time and a link.",
+            "Anna: a button on the note opens a message to her with the note in it. You press Send. The first time it asks for her number.",
+            "Share as a picture: the show’s cover, the line and the words on one picture, in the colour of the cover.",
+            "Book tip to Reading Companion, on iPhone and iPad: the book named in the note becomes a wish there.",
+            "Apple Notes: on the Mac it opens a new note with the words. On the iPhone it opens a page with your apps, and you choose Notes.",
+            "Obsidian: choose a folder, and the app keeps one file there for each show, always up to date. What you write under “My own lines” stays.",
+            "Hand over everything: one folder of plain files with all notes, their sounds and your list of shows. Any computer can read it.",
+        ], changed: [
+            "The share button at the top of a note opens a list with all ways to send. Before, it only shared the words; that is now Share the words.",
+            "A note has five buttons under its line. Before, it had four; Anna is the new one.",
+            "Settings has a new row, Send and share.",
+            "The bin says first how many days a note still has.",
+        ], fixed: []),
         ChangeEntry(version: "0.5", date: "1 Jan 2027", new: [
             "The button with three lines on Notes: by episode or by date, and only this week, this month or this year.",
             "Topics are found by themselves: training, health, food, mind, tech, work, money, culture, world. Show one topic alone.",

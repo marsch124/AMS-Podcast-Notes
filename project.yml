@@ -14,8 +14,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.0"
     # The version lives here only; the Info.plists read it from these two.
-    MARKETING_VERSION: "0.5"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.6"
+    CURRENT_PROJECT_VERSION: "6"
 packages:
   PodcastCore:
     path: Core
@@ -39,6 +39,8 @@ targets:
         com.apple.developer.icloud-container-identifiers: [iCloud.com.schabbauer.AMSPodcastNotes]
         com.apple.developer.ubiquity-container-identifiers: [iCloud.com.schabbauer.AMSPodcastNotes]
         com.apple.developer.icloud-services: [CloudDocuments]
+        # PARAGON's and Reading Companion's own waiting lists: the app only adds a line there.
+        com.apple.security.application-groups: [group.com.schabbauer.amspara, group.com.schabbauer.AMSReadingCompanion]
     settings:
       base:
         # The Mac file reads "AMS Podcast Notes.app"; module and executable keep the joined name.
@@ -81,7 +83,7 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         ITSAppUsesNonExemptEncryption: false
         # Asked before a note is offered to PARAGON: is it on this device?
-        LSApplicationQueriesSchemes: [amspara]
+        LSApplicationQueriesSchemes: [amspara, amsreading]
         # Plays on with the screen off and from the Lock Screen button.
         UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: "Podcast Notes listens for your spoken comment right after you keep a note."

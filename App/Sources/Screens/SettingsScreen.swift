@@ -11,10 +11,10 @@ struct SettingsScreen: View {
     @Environment(Feeds.self) private var feeds
     @Environment(Downloads.self) private var downloads
     @Environment(\.dismiss) private var dismiss
-    enum Page: Hashable { case copies, guide, news, press, limits, names, practice }
+    enum Page: Hashable { case copies, guide, news, press, limits, names, practice, send }
     @State private var path: [Page] = {
         switch LaunchArg.value("-page") {
-        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]; case "names": [.names]; case "practice": [.press, .practice]
+        case "copies": [.copies]; case "guide": [.guide]; case "news": [.news]; case "press": [.press]; case "limits": [.limits]; case "names": [.names]; case "send": [.send]; case "practice": [.press, .practice]
         default: []
         }
     }()
@@ -32,6 +32,9 @@ struct SettingsScreen: View {
                 Section {
                     NavigationLink(value: Page.names) { SettingsRow(symbol: "person.fill", colour: Theme.settings, title: "Names it hears wrong", detail: store.data.liveNames.isEmpty ? "Teach it a name" : store.data.liveNames.prefix(3).map(\.right).joined(separator: ", ") + (store.data.liveNames.count > 3 ? " …" : "")) }.accessibilityIdentifier("settings-names")
                 } header: { PartHeading(text: "Words", symbol: "text.quote", colour: Theme.settings) }
+                Section {
+                    NavigationLink(value: Page.send) { SettingsRow(symbol: "square.and.arrow.up.fill", colour: Theme.settings, title: "Send and share", detail: "PARAGON, Anna, Obsidian, everything as files") }.accessibilityIdentifier("settings-send")
+                } header: { PartHeading(text: "Other apps", symbol: "square.and.arrow.up.fill", colour: Theme.settings) }
                 Section {
                     NavigationLink(value: Page.press) { SettingsRow(symbol: "hand.tap.fill", colour: Theme.settings, title: "How to press", detail: "Every way to keep a note") }.accessibilityIdentifier("settings-press")
                     NavigationLink(value: Page.limits) { SettingsRow(symbol: "checklist", colour: Theme.settings, title: "What this app can and cannot do", detail: nil) }.accessibilityIdentifier("settings-limits")
@@ -60,6 +63,7 @@ struct SettingsScreen: View {
                 case .press: HowToPressScreen()
                 case .limits: LimitsScreen()
                 case .names: NamesScreen()
+                case .send: SendScreen()
                 case .practice:
                     #if os(iOS)
                     PracticeScreen()

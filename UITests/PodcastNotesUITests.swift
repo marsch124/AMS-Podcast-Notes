@@ -208,4 +208,26 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(app, "show-notes-head").waitForNonExistence(timeout: 10))
         #endif
     }
+
+    /// 0.6: the ways to send a note, each page opened and left again.
+    func testSend() {
+        #if !os(macOS)
+        let app = launch(["-note", "first"])
+        XCTAssertTrue(el(app, "note-share").waitForExistence(timeout: 30))
+        el(app, "note-share").tap(); el(app, "send-task").tap()
+        XCTAssertTrue(el(app, "task-words").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "task-day").exists)
+        el(app, "task-cancel").tap()
+        el(app, "note-share").tap(); el(app, "send-picture").tap()
+        XCTAssertTrue(el(app, "picture-image").waitForExistence(timeout: 10)); XCTAssertTrue(el(app, "picture-share").exists)
+        el(app, "picture-cancel").tap()
+        el(app, "note-share").tap(); el(app, "send-book").tap()
+        XCTAssertEqual(app.textFields["book-title"].value as? String, "The Quiet Kiln")
+        el(app, "book-send").tap()
+        XCTAssertTrue(el(app, "book-title").waitForNonExistence(timeout: 10))
+        el(app, "note-anna").tap()
+        XCTAssertTrue(el(app, "anna-address").waitForExistence(timeout: 10))
+        el(app, "anna-cancel").tap()
+        #endif
+    }
 }

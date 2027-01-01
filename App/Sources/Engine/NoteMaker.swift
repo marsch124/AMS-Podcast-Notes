@@ -119,6 +119,9 @@ final class NoteMaker {
 
     // MARK: What the player asks
 
+    /// This iPhone took the note.
+    func isMine(_ noteID: String) -> Bool { mine.contains(noteID) }
+
     /// A note was pressed on this iPhone: it is this iPhone's to finish.
     func adopt(_ noteID: String) {
         guard mine.insert(noteID).inserted else { return }

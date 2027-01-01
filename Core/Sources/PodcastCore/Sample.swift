@@ -88,7 +88,7 @@ public enum Sample {
                                      mark(s[1], played: true, last: day(-6, hour: 9)), mark(k[0], at: 1800, last: day(-2, hour: 17)), mark(k[1]), mark(w[0], at: 700, last: day(-3, hour: 18)), mark(w[1])],
                           notes: notes)
         // Two he has not looked at yet, one in the archive, one in the bin.
-        for n in notes where ![2, 3].map({ "note_sample\($0)" }).contains(n.id) { var x = n; x.look(now: day(0, hour: 7)); lib.notes.put(x) }
+        for n in notes where ![2, 3].map({ "note_sample\($0)" }).contains(n.id) { var x = n; x.look(now: n.pressedAt.addingTimeInterval(1800)); lib.notes.put(x) }
         lib.archive(["note_sample7"], true, now: day(0, hour: 7)); lib.removeNotes(["note_sample8"], now: day(-4))
         for e in [s[0], k[1], w[1]] { lib.queue.add(e.id, now: day(-1)) }
         lib.settings.changedAt = day(-10); lib.settings.speed = 1.2

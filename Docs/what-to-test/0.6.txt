@@ -1,0 +1,6 @@
+Podcast Notes 0.6: send and share.
+On iPhone and iPad:
+1. Open a note, tap the button with the arrow: picture, task in PARAGON, book tip.
+2. Tap Anna. The first time it asks for her number.
+3. Settings, Send and share: every new note to PARAGON by itself.
+4. Same page: Hand over everything.
