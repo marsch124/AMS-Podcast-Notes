@@ -3,7 +3,7 @@ import Foundation
 // "How it works" as data, so a test can check it (one picture and 2 to 5 short sentences a part). A line describes
 // only what is on a screen in this version.
 public enum Guide {
-    public static let appVersion = "0.4"
+    public static let appVersion = "0.5"
     public struct Sign: Sendable, Equatable, Identifiable { public let id, symbol: String; public let paint: Paint.Pair; public let name, meaning: String }
     /// A numbered circle on a picture, in points of the picture.
     public struct Mark: Sendable, Equatable { public let n: Int; public let x, y: Double }
@@ -50,7 +50,22 @@ public enum Guide {
         Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 14, y: 97), Mark(n: 2, x: 16, y: 163)], lines: [
             n(1, "Notes stand under their episode; the episode with the newest note is on top."),
             n(2, "A tap opens the note."),
-            l("The words come a little after the press."),
+            l("A green dot: you have not looked at this note yet."),
+            l("Swipe a note to copy, send, archive or remove it."),
+        ]),
+        Part(id: "find", title: "Order and filter", symbol: "line.3.horizontal.decrease", paint: Paint.notes, picture: "find", marks: [], lines: [
+            l("The button with three lines: by episode or by date, a time, a topic, not looked at."),
+            l("The app finds the topics itself, from the words of the note."),
+            l("The line on top says what is shown; Show all brings everything back."),
+        ]),
+        Part(id: "several", title: "Several notes at once", symbol: "checkmark.circle.fill", paint: Paint.notes, picture: "several", marks: [], lines: [
+            l("Behind the three dots: Choose several, then tap the notes."),
+            l("The buttons at the foot do the same to all of them."),
+        ]),
+        Part(id: "places", title: "Archive and bin", symbol: "archivebox.fill", paint: Paint.notes, picture: "bin", marks: [], lines: [
+            l("Both are behind the three dots on Notes, with Notes by show."),
+            l("The archive keeps a note out of the list; search still finds it."),
+            l("A removed note stays in the bin for 30 days."),
         ]),
         Part(id: "note", title: "One note", symbol: "text.quote", paint: Paint.note, picture: "note", marks: [Mark(n: 1, x: 12, y: 160), Mark(n: 2, x: 12, y: 221), Mark(n: 3, x: 272, y: 28)], lines: [
             n(1, "One line sums the note up."),
@@ -75,6 +90,7 @@ public enum Guide {
         Part(id: "search", title: "Search", symbol: "magnifyingglass", paint: Paint.notes, picture: "search", marks: [], lines: [
             l("The magnifying glass finds any word in your notes."),
             l("It also finds your shows by name."),
+            l("My comments: only what you said or wrote yourself."),
         ]),
         Part(id: "mac", title: "On the Mac", symbol: "laptopcomputer", paint: Paint.settings, picture: "mac", marks: [], lines: [
             l("The Mac shows, searches and plays your notes; they come through iCloud."),
@@ -84,6 +100,9 @@ public enum Guide {
     public static let signs: [Sign] = [
         Sign(id: "kept", symbol: "bookmark.fill", paint: Paint.keep, name: "Gold bookmark", meaning: "Keep a note, or a note was kept; a number says how many"),
         Sign(id: "bar", symbol: "bookmark.fill", paint: Paint.keep, name: "Small gold bar on the time line", meaning: "A note was kept at this moment"),
+        Sign(id: "new", symbol: "circle.fill", paint: Paint.notes, name: "Green dot", meaning: "You have not looked at this note yet"),
+        Sign(id: "chosen", symbol: "checkmark.circle.fill", paint: Paint.notes, name: "Green circle with a tick", meaning: "Chosen, while you choose several notes; an empty circle is not"),
+        Sign(id: "filter", symbol: "line.3.horizontal.decrease.circle.fill", paint: Paint.notes, name: "Three short lines in a filled circle", meaning: "Only some notes are shown"),
         Sign(id: "gap", symbol: "ellipsis", paint: Paint.listen, name: "Small gap in the time line", meaning: "A chapter begins here"),
         Sign(id: "heard", symbol: "minus", paint: Paint.shows, name: "Bar under an episode", meaning: "How far you have listened"),
         Sign(id: "speaker", symbol: "airplay.audio", paint: Paint.listen, name: "Triangle with rings", meaning: "Choose the speaker; its name stands there while it plays"),

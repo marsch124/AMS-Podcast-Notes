@@ -77,11 +77,19 @@ public enum Sample {
                  words: "Ein gutes Werkzeug kauft man einmal. Ein billiges kauft man dreimal und ärgert sich jedes Mal.",
                  summary: "Gutes Werkzeug kauft man nur einmal.", comment: "Für den neuen Hobel merken."),
             note(6, miles, s[1], at: 2890, pressed: day(-6, hour: 9), .failed("The sound bit could not be cut. Tap Try again."), lang: "en"),
+            note(7, miles, s[1], at: 1210, pressed: day(-7, hour: 9), lang: "en",
+                 words: "Eat before you are hungry and drink before you are thirsty. After four hours on the bike your stomach no longer tells you the truth.",
+                 summary: "On a long ride, eat before you are hungry."),
+            note(8, morning, m[1], at: 530, pressed: day(-8, hour: 7), lang: "en",
+                 words: "If it takes less than two minutes, do it now. The list is for everything else.", summary: "Less than two minutes: do it now."),
         ]
         var lib = Library(shows: shows,
                           episodes: [mark(m[0], at: 1421, last: day(0, hour: 6.6)), mark(m[1], played: true, last: day(-7)), mark(s[0], at: 940, last: day(-1, hour: 16)),
                                      mark(s[1], played: true, last: day(-6, hour: 9)), mark(k[0], at: 1800, last: day(-2, hour: 17)), mark(k[1]), mark(w[0], at: 700, last: day(-3, hour: 18)), mark(w[1])],
                           notes: notes)
+        // Two he has not looked at yet, one in the archive, one in the bin.
+        for n in notes where ![2, 3].map({ "note_sample\($0)" }).contains(n.id) { var x = n; x.look(now: day(0, hour: 7)); lib.notes.put(x) }
+        lib.archive(["note_sample7"], true, now: day(0, hour: 7)); lib.removeNotes(["note_sample8"], now: day(-4))
         for e in [s[0], k[1], w[1]] { lib.queue.add(e.id, now: day(-1)) }
         lib.settings.changedAt = day(-10); lib.settings.speed = 1.2
         lib.names = Records([NameFix(id: "name_1", heard: "to veh holden", right: "Tove Halden", now: day(-3)), NameFix(id: "name_2", heard: "", right: "Nils Berggren", now: day(-3))])

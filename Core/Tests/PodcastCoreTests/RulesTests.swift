@@ -204,7 +204,7 @@ final class RulesTests: XCTestCase {
 
     func testSampleIsWhole() {
         let lib = Sample.library()
-        XCTAssertEqual(lib.liveShows.count, 4); XCTAssertEqual(lib.liveNotes.count, 6); XCTAssertEqual(lib.queued.count, 3)
+        XCTAssertEqual(lib.liveShows.count, 4); XCTAssertEqual(lib.liveNotes.count, 7); XCTAssertEqual(lib.liveNotes.filter(\.isNew).count, 2); XCTAssertEqual(lib.queued.count, 3)
         XCTAssertTrue(lib.liveNotes.contains { $0.language == "sv" && $0.statusLine?.contains("Sound kept") == true })
         XCTAssertTrue(lib.liveNotes.contains { $0.language == "de" })
         XCTAssertEqual(lib.noteTimes(inEpisode: lib.inProgress[0].id), [1391, 2075])

@@ -90,6 +90,8 @@ final class Desk {
     var part: Part
     /// The note to show (from a link `amspodcastnotes://note/<id>`, or a tap). The Notes page opens it and sets it back to nil.
     var openNoteID: String?
+    /// Which notes the Notes page lists: all, one show's, the archive or the bin.
+    var notesPlace = NotesPlace.all
     /// Settings as a page on top (the gear on iPhone and iPad; the Mac has its own Settings window).
     var showsSettings = false
     /// The player as a page on top (iPhone and iPad).
@@ -105,7 +107,12 @@ final class Desk {
         showsSettings = wanted == "settings"
         openNoteID = LaunchArg.value("-note")
         if openNoteID != nil { part = .notes }
+        if Store.isSample {
+            switch LaunchArg.value("-place") { case "archive": notesPlace = .archive; case "bin": notesPlace = .bin; case "show": notesPlace = .show(Sample.morning.id); default: break }
+        }
     }
+    /// The notes of one show.
+    func openNotes(ofShow id: String) { notesPlace = .show(id); part = .notes }
     /// A link into the app.
     func open(_ url: URL) {
         guard let id = Paragon.noteID(fromLink: url.absoluteString) else { return }

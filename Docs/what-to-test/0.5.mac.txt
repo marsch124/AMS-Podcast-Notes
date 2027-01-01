@@ -1,0 +1,6 @@
+Podcast Notes 0.5: read and find notes.
+On the Mac:
+1. The button with three lines: By date, This month, one topic.
+2. Right-click a note: copy, PARAGON, archive, remove.
+3. Three dots: Choose several, Notes by show, Archive, Bin.
+4. Search: My comments.

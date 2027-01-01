@@ -92,6 +92,7 @@ struct ShowPage: View {
     var showID: String
     var onRemoved: () -> Void
     @Environment(Store.self) private var store
+    @Environment(Desk.self) private var desk
     @Environment(Feeds.self) private var feeds
     @Environment(Downloads.self) private var downloads
     @Environment(Player.self) private var player
@@ -119,8 +120,16 @@ struct ShowPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         if !show.author.isEmpty { Text(show.author).lineLimit(1) }
                         Text(count(episodes.count, "episode")).font(.subheadline).foregroundStyle(.secondary)
-                        Button { setting = true } label: { Label("Show settings", systemImage: "slider.horizontal.3") }
-                            .buttonStyle(SoftButton(colour: Theme.shows)).fixedSize().padding(.top, 3).accessibilityIdentifier("show-settings")
+                        HStack(spacing: 8) {
+                            Button { setting = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
+                                .buttonStyle(SoftButton(colour: Theme.shows)).fixedSize().accessibilityLabel("Show settings").accessibilityIdentifier("show-settings")
+                            let all = store.data.liveNotes.count { $0.showID == show.id }
+                            if all > 0 {
+                                Button { desk.openNotes(ofShow: show.id) } label: { Label(count(all, "note"), systemImage: Part.notes.symbol) }
+                                    .buttonStyle(SoftButton(colour: Theme.notes)).fixedSize().accessibilityIdentifier("show-notes")
+                            }
+                        }
+                        .padding(.top, 3)
                     }
                     Spacer(minLength: 0)
                 }

@@ -159,6 +159,39 @@ struct KeptCount: View {
     }
 }
 
+/// One thing to do: its symbol over its word, all tiles of a row of the same width.
+struct TileLabel: View {
+    var word: String, symbol: String, colour: Color
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        VStack(spacing: 2) { Image(systemName: symbol).font(.title3).frame(minHeight: 24); Text(word).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }
+            .foregroundStyle(Theme.ink(colour, scheme)).frame(maxWidth: 120, minHeight: 50)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+/// The green dot of a note he has not looked at yet.
+struct NewDot: View {
+    var body: some View { Circle().fill(Theme.notes).frame(width: 9, height: 9).accessibilityLabel("Not looked at yet") }
+}
+
+/// Hands a text to PARAGON; says so when PARAGON is not on this device.
+@MainActor func sendToParagon(_ text: String, with openURL: OpenURLAction, store: Store) {
+    guard let url = URL(string: Paragon.captureLink(text)) else { store.say("PARAGON is not on this device"); return }
+    openURL(url) { opened in if !opened { store.say("PARAGON is not on this device") } }
+}
+
+/// Which topics a note has, worked out once per change of the note.
+@MainActor enum TopicBook {
+    private static var known: [String: (at: Date, topics: [Topic])] = [:]
+    static func of(_ n: Note) -> [Topic] {
+        if let k = known[n.id], k.at == n.changedAt { return k.topics }
+        let t = Topics.of(n); known[n.id] = (n.changedAt, t)
+        return t
+    }
+}
+
 enum Clipboard {
     static func copy(_ text: String) {
         #if canImport(UIKit)

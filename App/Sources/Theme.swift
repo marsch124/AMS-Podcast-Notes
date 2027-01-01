@@ -244,6 +244,9 @@ enum AppVersion {
     }
 }
 
+/// The moment the lists reckon from: with invented data a fixed one, so that "this week" looks the same every day.
+enum AppClock { static var now: Date { Store.isSample ? Sample.now : Date() } }
+
 /// The value of a launch argument, written `-open results` (simulators) or `-open:results` (the Mac: a bare word
 /// there is taken for a file to open, and no window shows).
 enum LaunchArg {

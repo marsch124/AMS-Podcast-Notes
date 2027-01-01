@@ -173,4 +173,39 @@ final class PodcastNotesUITests: XCTestCase {
         XCTAssertTrue(el(show, "heard-bar").waitForExistence(timeout: 10))
         #endif
     }
+
+    /// 0.5: by date, chosen ones removed and brought back from the bin, the archive, one show's notes.
+    func testReadAndFind() {
+        #if !os(macOS)
+        let app = launch()
+        XCTAssertTrue(el(app, "note-note_sample1").waitForExistence(timeout: 30))
+        XCTAssertFalse(el(app, "note-note_sample7").exists)
+        el(app, "notes-filter").tap()
+        app.buttons["By date"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'notes-day-'")).firstMatch.waitForExistence(timeout: 10))
+        el(app, "notes-more").tap(); el(app, "notes-choose").tap()
+        el(app, "choose-note_sample1").tap(); el(app, "choose-note_sample2").tap()
+        XCTAssertEqual(el(app, "choose-count").label, "2 notes chosen")
+        el(app, "choose-remove").tap()
+        XCTAssertTrue(el(app, "note-note_sample1").waitForNonExistence(timeout: 10))
+        el(app, "notes-more").tap(); el(app, "notes-bin").tap()
+        XCTAssertTrue(el(app, "bin-back-note_sample1").waitForExistence(timeout: 10))
+        el(app, "bin-back-note_sample1").tap()
+        XCTAssertTrue(el(app, "bin-back-note_sample1").waitForNonExistence(timeout: 10))
+        el(app, "notes-all").tap()
+        let note = el(app, "note-note_sample1")
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        note.swipeLeft()
+        el(app, "swipe-archive").tap()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 10))
+        el(app, "notes-more").tap(); el(app, "notes-archive").tap()
+        XCTAssertTrue(el(app, "note-note_sample1").waitForExistence(timeout: 10))
+        XCTAssertTrue(el(app, "note-note_sample7").exists)
+        el(app, "notes-more").tap(); el(app, "notes-by-show").tap()
+        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'counts-show_'")).firstMatch.tap()
+        XCTAssertTrue(el(app, "show-notes-head").waitForExistence(timeout: 10))
+        el(app, "notes-all").tap()
+        XCTAssertTrue(el(app, "show-notes-head").waitForNonExistence(timeout: 10))
+        #endif
+    }
 }

@@ -298,12 +298,13 @@ struct SearchScreen: View {
     enum Place: Hashable { case note(String), show(String) }
     @State private var path: [Place] = []
     @State private var query = Store.isSample ? LaunchArg.value("-search") ?? "" : ""
+    @State private var look = SearchPlace.everything
 
     var body: some View {
         NavigationStack(path: $path) {
             let asked = !query.trimmed.isEmpty
-            let notes = asked ? NoteGroups.byEpisode(NoteSearch.filter(store.data.liveNotes, query)).flatMap(\.notes) : []
-            let shows = ShowSearch.filter(store.data.liveShows, query)
+            let notes = asked ? NoteGroups.byEpisode(NoteSearch.filter(store.data.liveNotes, query, in: look)).flatMap(\.notes) : []
+            let shows = look == .comments ? [] : ShowSearch.filter(store.data.liveShows, query)
             List {
                 StorageRow()
                 if !notes.isEmpty {
@@ -313,7 +314,7 @@ struct SearchScreen: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     if let line = note.firstLine { Text(line).lineLimit(2) }
                                     if let status = noteMaker.line(for: note) { NoteStatus(note: note, text: status) }
-                                    Text(note.episodeTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                                    Text((note.archived ? "Archive · " : "") + note.episodeTitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }
                             .accessibilityIdentifier("found-\(note.id)")
@@ -333,10 +334,11 @@ struct SearchScreen: View {
             }
             .compactSections()
             .overlay {
-                if !asked { ContentUnavailableView("Search", systemImage: "magnifyingglass", description: Text("Any word in a note, or the name of a show.")) }
+                if !asked { ContentUnavailableView("Search", systemImage: "magnifyingglass", description: Text(look == .comments ? "Any word you said or wrote yourself." : "Any word in a note, or the name of a show.")) }
                 else if notes.isEmpty, shows.isEmpty { ContentUnavailableView.search(text: query) }
             }
             .navigationTitle("Search").searchable(text: $query, prompt: "Notes and shows")
+            .searchScopes($look, activation: .onSearchPresentation) { ForEach(SearchPlace.allCases, id: \.self) { Text($0.title).tag($0) } }
             .navigationDestination(for: Place.self) { p in
                 switch p {
                 case .note(let id): NoteScreen(noteID: id) { path.removeAll() }

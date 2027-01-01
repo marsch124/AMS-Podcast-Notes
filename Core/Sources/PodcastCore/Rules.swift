@@ -70,17 +70,26 @@ public enum NoteGroups {
     }
 }
 
+/// Where the search looks.
+public enum SearchPlace: String, CaseIterable, Sendable {
+    case everything
+    /// What he said right after the press and what he wrote himself.
+    case comments
+    public var title: String { self == .everything ? "Everything" : "My comments" }
+}
+
 public enum NoteSearch {
     /// Small letters, no accents: "Smörgås" is found by "smorgas".
     public static func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: Locale(identifier: "en")) }
     /// Every word typed must be somewhere in the note: its words, summary, spoken comment, his own words, show or episode.
-    public static func matches(_ note: Note, _ query: String) -> Bool {
+    public static func matches(_ note: Note, _ query: String, in place: SearchPlace = .everything) -> Bool {
         let wanted = plain(query).split(whereSeparator: \.isWhitespace)
         guard !wanted.isEmpty else { return true }
-        let hay = plain([note.title, note.shownWords, note.shownSummary, note.comment, note.ownWords, note.showTitle, note.episodeTitle].joined(separator: "\n"))
+        let parts = place == .comments ? [note.comment, note.ownWords] : [note.title, note.shownWords, note.shownSummary, note.comment, note.ownWords, note.showTitle, note.episodeTitle]
+        let hay = plain(parts.joined(separator: "\n"))
         return wanted.allSatisfy { hay.contains($0) }
     }
-    public static func filter(_ notes: [Note], _ query: String) -> [Note] { notes.filter { !$0.isRemoved && matches($0, query) } }
+    public static func filter(_ notes: [Note], _ query: String, in place: SearchPlace = .everything) -> [Note] { notes.filter { !$0.isRemoved && matches($0, query, in: place) } }
 }
 
 public enum Summary {
@@ -132,6 +141,26 @@ public extension Note {
 /// What leaves the app for a note: copied, shared, or sent to PARAGON.
 public enum ShareText {
     public static func text(_ n: Note, calendar: Calendar = .current) -> String {
+        var lines = body(n)
+        let from = source(n, calendar: calendar)
+        lines.append((from.isEmpty ? "" : from + ", ") + "at " + TimeText.text(n.from))
+        return lines.joined(separator: "\n")
+    }
+    /// "Show — Episode (12 Dec 2026)".
+    static func source(_ n: Note, calendar: Calendar) -> String {
+        let source = [n.showTitle.trimmed, n.episodeTitle.trimmed].filter { !$0.isEmpty }.joined(separator: " — ")
+        return source + (n.episodeDate.map { " (" + DayText.short($0, calendar: calendar) + ")" } ?? "")
+    }
+    /// Several notes as one text: each episode once as a heading, its notes under it in the order of the episode.
+    public static func many(_ notes: [Note], links: Bool = false, calendar: Calendar = .current) -> String {
+        guard notes.count > 1 else { return notes.first.map { links ? paragonText($0, calendar: calendar) : text($0, calendar: calendar) } ?? "" }
+        return NoteGroups.byEpisode(notes).map { g in
+            ([source(g.notes[0], calendar: calendar)] + g.notes.map { n in
+                (["At " + TimeText.text(n.from)] + body(n) + (links ? [n.link] : [])).joined(separator: "\n")
+            }).joined(separator: "\n\n")
+        }.joined(separator: "\n\n\n")
+    }
+    private static func body(_ n: Note) -> [String] {
         var lines: [String] = []
         let words = n.shownWords.trimmed, summary = n.shownSummary.trimmed
         if !n.title.trimmed.isEmpty { lines.append(n.title.trimmed) }
@@ -139,10 +168,7 @@ public enum ShareText {
         if !words.isEmpty { lines.append("“" + words + "”") }
         if !n.comment.trimmed.isEmpty { lines.append("Said right after: " + n.comment.trimmed) }
         if !n.ownWords.trimmed.isEmpty { lines.append("My words: " + n.ownWords.trimmed) }
-        var source = [n.showTitle.trimmed, n.episodeTitle.trimmed].filter { !$0.isEmpty }.joined(separator: " — ")
-        if let d = n.episodeDate { source += " (" + DayText.short(d, calendar: calendar) + ")" }
-        lines.append((source.isEmpty ? "" : source + ", ") + "at " + TimeText.text(n.from))
-        return lines.joined(separator: "\n")
+        return lines
     }
     /// For PARAGON: the same, with the link back to the note.
     public static func paragonText(_ n: Note, calendar: Calendar = .current) -> String { text(n, calendar: calendar) + "\n" + n.link }

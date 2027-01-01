@@ -7,6 +7,21 @@ public struct ChangeEntry: Sendable, Equatable, Identifiable {
 }
 public enum ChangeLog {
     public static let entries: [ChangeEntry] = [
+        ChangeEntry(version: "0.5", date: "1 Jan 2027", new: [
+            "The button with three lines on Notes: by episode or by date, and only this week, this month or this year.",
+            "Topics are found by themselves: training, health, food, mind, tech, work, money, culture, world. Show one topic alone.",
+            "A green dot stands on a note you have not looked at yet. It goes when you open the note. The notes you already had count as looked at.",
+            "Choose several notes at once, behind the three dots: copy, share, send to PARAGON, archive or remove them together.",
+            "Swipe a note: to the right for Copy and PARAGON, to the left for Archive and Remove. On the Mac, right-click it.",
+            "Archive: a note leaves the list and is kept. Search still finds it.",
+            "Bin: a removed note stays there for 30 days, and Put back brings it home.",
+            "Notes by show: every show with the number of its notes. A tap shows them on a page of their own.",
+            "A show’s page has a button with the number of its notes.",
+            "Search can look in your own comments only.",
+        ], changed: [
+            "Removing a note puts it in the bin. Before, it could only be undone for 10 seconds.",
+            "The words of a removed note stay in the shared file, as before. Its sound now goes a week after it leaves the bin; before, the sound stayed for good.",
+        ], fixed: []),
         ChangeEntry(version: "0.4", date: "31 Dec 2026", new: [
             "Skip silence: the pauses between the words get short, so an hour takes less time. It works once the episode is on the iPhone.",
             "Clearer voices: rumble goes, voices come forward and quiet words get louder. For traffic and wind.",

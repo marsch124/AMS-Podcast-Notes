@@ -5,6 +5,8 @@ import PodcastCore
 /// after the press, his own words, and what can be done with it (copy, share, to PARAGON, remove).
 struct NoteScreen: View {
     var noteID: String
+    /// He chose it himself; one the page opened by itself counts as looked at after three seconds.
+    var chosen = true
     var onRemoved: () -> Void = {}
 
     @Environment(Store.self) private var store
@@ -14,7 +16,6 @@ struct NoteScreen: View {
     @Environment(NoteMaker.self) private var noteMaker
     @Environment(Clips.self) private var clips
     @Environment(\.openURL) private var openURL
-    @Environment(\.colorScheme) private var scheme
     @State private var asksRemove = false
     @State private var asksAgain = false
     @State private var paragonLine: String?
@@ -31,6 +32,10 @@ struct NoteScreen: View {
         .background(Theme.page)
         .navigationTitle("Note").inlineTitle()
         .screenID("note-screen")
+        .task(id: "\(noteID)|\(chosen)") {
+            if !chosen { try? await Task.sleep(for: .seconds(3)) }
+            if !Task.isCancelled { store.lookAt(noteID) }
+        }
     }
 
     /// Apple's grouped form. On top the episode it is from, then its line, what can be done with it, and the words.
@@ -72,6 +77,7 @@ struct NoteScreen: View {
                         Button("Make the words again", systemImage: "arrow.clockwise") { if note.fixedWords.trimmed.isEmpty { noteMaker.makeAgain(note.id) } else { asksAgain = true } }.accessibilityIdentifier("note-again")
                     }
                     #endif
+                    Button(note.archived ? "Out of the archive" : "Archive", systemImage: note.archived ? "tray.and.arrow.up" : "archivebox") { if store.archive([note.id], !note.archived) { onRemoved() } }.accessibilityIdentifier("note-archive")
                     Divider()
                     Button("Remove", systemImage: "trash") { asksRemove = true }.accessibilityIdentifier("note-remove")
                 } label: { Label("More", systemImage: "ellipsis") }.accessibilityIdentifier("note-more")
@@ -93,7 +99,7 @@ struct NoteScreen: View {
             }
             .accessibilityIdentifier("note-remove-yes")
             Button("Cancel", role: .cancel) {}
-        } message: { Text("You can undo it for 10 seconds.") }
+        } message: { Text("It stays in the bin for 30 days.") }
     }
 
     /// The words are there and nobody is working on them.
@@ -154,14 +160,8 @@ struct NoteScreen: View {
     private func quiet(_ text: String, _ id: String) -> some View {
         Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier(id)
     }
-    /// One thing to do with the note: its symbol over its word, all of the same width.
     private func tile(_ word: String, _ symbol: String, _ colour: Color, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) {
-            VStack(spacing: 2) { Image(systemName: symbol).font(.title3).frame(minHeight: 24); Text(word).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }
-                .foregroundStyle(Theme.ink(colour, scheme)).frame(maxWidth: 120, minHeight: 50)
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
+        Button(action: go) { TileLabel(word: word, symbol: symbol, colour: colour) }
     }
 
     // MARK: What he said right after the press

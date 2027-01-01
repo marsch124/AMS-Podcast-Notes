@@ -1,0 +1,7 @@
+Podcast Notes 0.5: read and find notes.
+On iPhone and iPad:
+1. Notes, the button with three lines: By date, This month, one topic.
+2. Swipe a note both ways.
+3. Three dots: Choose several, then copy or archive them.
+4. Three dots: Bin, and Put back.
+5. Search: My comments.

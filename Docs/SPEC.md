@@ -1,13 +1,15 @@
 # AMS Podcast Notes — specification
 
-Version 0.4. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
+Version 0.5. The marks and colours: "Signs in this app" in How it works (`Guide.swift`). The code's inner contract: `INTERFACES.md`.
 
 ## Data
-- One shared file, `library.json` (format 3; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
+- One shared file, `library.json` (format 4; versions back to 0.1 still read it), in the app's iCloud Drive folder "AMS Podcast Notes". Beside it: `Clips/` (one sound bit per note, `<note id>.m4a`, written once), `Safety copies/` (one a day, 60 kept, each read back before it counts), `Log/` (only when a start was slow).
 - The file holds: shows, the episodes he touched (played, queued, kept a note in), notes, the queue, settings, the names he taught. The full episode lists of the feeds and the downloaded audio stay on each device.
 - Every record has an id, the moment of its last change and, when removed, a tombstone. Two devices' copies are merged record by record: the newer change wins; a removal wins over any change made elsewhere without knowing; only "put back" (Undo, or a safety copy) lifts it.
 - A note's words (made by the iPhone) and his own words (typed later) each carry their own time: when one device fills the words and another edits his own words, both stay. The same holds for his title and his corrected words (each its own time).
 - A note also holds: which part of the episode its sound file covers (`clipFrom`, `clipTo`), when each word begins (`wordTimes`: tenths of a second, counted from the word before, one per word), whether the words are the show's transcript. Older versions keep these fields untouched.
+- Since 0.5 a note also holds: not looked at yet (`isNew`; looked at on one device = looked at on all), in the archive (with its own time). Notes from before 0.5 count as looked at.
+- Removed notes: the record stays as a tombstone with its words, shown in the bin for 30 days. 37 days after the removal its sound files are taken off `Clips/`, once per start, only after the shared file was really read; the words stay in the tombstone.
 - The queue keeps a place number per episode, so an episode added on one device and one moved on another both stay.
 - A show's id comes from its feed address: the same show added on two devices is one show.
 - What a newer version of the app adds to the file is kept and written back untouched; a file that needs a newer version is shown but never written.
@@ -21,6 +23,11 @@ Version 0.4. The marks and colours: "Signs in this app" in How it works (`Guide.
 - The sound file holds 15 s more at each end. When the words are there, the note is fitted to them: it begins with the sentence that was running at the start (at most 15 s earlier) and ends with the end of the sentence that was running at the end. No sentence border there: the nearest whole word. A language without full stops: a pause of 0.7 s ends a sentence. Notes from before 0.3 keep their part.
 - Paragraphs: a new one after at least two sentences and a pause of 0.8 s, or after four sentences; never one of fewer than eight words at the end.
 - Notes are grouped by episode: the episode with the newest note first; inside, in the order of the episode.
+- Order of Notes: by episode or by date (one setting for all devices). By date: one heading a day, newest first.
+- Filter: a time (this week, month, year, counted from the calendar), one topic, not looked at yet. It is never stored; a new start shows everything. A note opened while "Not looked at" is on stays in the list until it is switched off.
+- Topics (`Topics.swift`): nine, at most two per note, found by word beginnings in German, English and Swedish in the title, words, summary, comment and own words. Worked out on each device, never stored.
+- Search can look everywhere or in his comments only (spoken comment and own words). Archived notes are found and say "Archive".
+- Several notes as one text: the episode once as a heading, each note under it with its time.
 - Search looks in the title, the words (corrected ones when there are any), the summary, the spoken comment, his own words, the show and the episode; capitals and accents do not matter; every word typed must be found.
 - The one-line summary falls back to the first sentence of the words (at most 120 letters).
 - Copy, share and PARAGON get: his title, summary, the words in quotation marks, "Said right after: …", "My words: …", then show — episode (date), at the time. PARAGON also gets the link `amspodcastnotes://note/<id>`.
@@ -73,6 +80,10 @@ Version 0.4. The marks and colours: "Signs in this app" in How it works (`Guide.
 - Player: a page on top, opened from the small player, by "Episode" on a note, or by `-open listen`. Cover, title, the running chapter with one back and one on (only when there are chapters), time line with gold bars and small gaps where chapters begin (none above 40 chapters), jump back / play / jump ahead, Keep (gold, the one main button), one line, then Speed, Sleep, Speaker, Episode and Queue on one piece of glass. The largest cover that leaves everything on the screen is used; with very large text the page scrolls. The line under Keep shows, in this order: "Say your comment", what the press did, what the player waits for or could not do, the other way to press.
 - Its colour comes from the cover: the strongest colour, darkened until white words can be read on it (at most 0.24 light), never teal (moved to blue); a cover without colour gives a calm grey-blue. It carries no meaning.
 - Notes: by episode, with the show's cover. iPad: the list and the open note side by side. Mac: the same, with the search field above the list; Settings is a window of its own (Command and comma).
+- Notes shows one place at a time: all notes (without the archive), one show's (with the archived ones marked as such in search only), the archive, or the bin. Another place than all has "All notes" at the top left.
+- A note counts as looked at when he opens it; the one iPad and Mac open by themselves after three seconds.
+- Swipe to the right: Copy, PARAGON; to the left: Remove, Archive. The same by holding (right click on the Mac). Remove asks nothing: Undo for 10 seconds, then the bin.
+- Choose several: Copy, Share, PARAGON, Archive, Remove for all chosen; in the bin: Put back.
 - One note: the episode, the one line, then Play, Copy, PARAGON and Episode (not on the Mac); the words, his comment, his own words. Share is at the top right; behind the three dots: Change the title, Make the words again (iPhone, iPad), Remove.
 - The words: a tap on a word plays from there, the word being said is lit (blue), names are bold and violet. Under them: what a tap does, "From the show's own transcript", "Corrected by you". Notes from before 0.3 have no word times until their words are made again.
 - Correct a word: one page with the whole text; "Put back the words as they were heard"; the names it can learn, each with a switch (off until he turns it on).
@@ -86,4 +97,4 @@ Version 0.4. The marks and colours: "Signs in this app" in How it works (`Guide.
 - No page of its own on the car screen (needs Apple's permission). No listening on the Mac. No notes from other podcast apps: an iPhone app cannot hear them.
 
 ## Start words for pictures and tests (all need `-sample`; on the Mac joined, `-note:first`)
-`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-look light|dark` · `-empty`.
+`-open listen|notes|shows|queue|search|settings` · `-note <id>` or `first` · `-search <words>` · `-show <id>` or `first` · `-page copies|guide|news|press|limits|names|practice` · `-arrived` (practice) · `-hear` (the open note plays) · `-teach` (with `-sheet correct`: a corrected name) · `-playing` · `-kept` · `-sheet add|showsettings|words|title|correct|name|speed|episode` · `-place archive|bin|show` · `-choose` · `-period week|month|year` · `-topic <id>` · `-sheet counts` · `-look light|dark` · `-empty`.

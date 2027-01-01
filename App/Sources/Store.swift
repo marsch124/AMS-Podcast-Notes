@@ -354,6 +354,7 @@ final class Store {
             // The look has set the offline file aside — it can only do so with the iCloud folder there.
             if accountChanged, r.place.inCloud { defaults.removeObject(forKey: Store.accountChangeOpen) }
             if isTestRun && ProcessInfo.processInfo.arguments.contains("-waitingForCloud") { setState(.waiting); sharedLoaded = false }
+            clearOldSounds()
             StartLog.shared.firstLook(r.times, state: "\(fileState)", after: Date().timeIntervalSince(startedLooking), home: r.place.inCloud ? r.place.home : nil)
         }
         loading = false
@@ -755,8 +756,38 @@ final class Store {
     @discardableResult func teach(_ fix: NameFix) -> Bool { change { $0.teach(fix) } }
     @discardableResult func removeName(_ id: String) -> Bool { remove(data.names[id]?.right ?? "Name") { $0.removeName(id, now: $1) } }
 
-    /// The note goes (its sound bit stays in the folder until it is tidied). Undo is offered.
-    @discardableResult func removeNote(_ id: String) -> Bool { remove(data.note(id)?.headline ?? "Note") { $0.removeNote(id, now: $1) } }
+    /// The notes go to the bin for 30 days (their sound stays in the folder a week longer). Undo is offered.
+    @discardableResult func removeNote(_ id: String) -> Bool { removeNotes([id]) }
+    @discardableResult func removeNotes(_ ids: [String]) -> Bool {
+        remove(ids.count == 1 ? data.note(ids[0])?.headline ?? "Note" : "\(ids.count) notes") { $0.removeNotes(ids, now: $1) }
+    }
+    /// Out of the bin, back to where they were.
+    @discardableResult func putBackNotes(_ ids: [String]) -> Bool {
+        guard change({ $0.putBackNotes(ids) }) else { return false }
+        say(ids.count == 1 ? "Put back" : "\(ids.count) notes put back")
+        return true
+    }
+    /// Into the archive, or out of it. Undo is offered.
+    @discardableResult func archive(_ ids: [String], _ on: Bool = true) -> Bool {
+        guard change({ $0.archive(ids, on) }) else { return false }
+        offer(Undo(text: (ids.count == 1 ? "" : "\(ids.count) notes ") + (on ? "In the archive" : "Out of the archive"), at: .stamp, archived: ids, intoArchive: on))
+        return true
+    }
+    /// He opened it: it is no longer "not looked at".
+    func lookAt(_ id: String) {
+        guard var n = data.note(id), n.isNew else { return }
+        n.look()
+        _ = changeQuietly { $0.notes.put(n) }
+    }
+    /// Once a start, when the shared file is read: the sound of notes that left the bin a week ago goes.
+    private func clearOldSounds() {
+        guard !isTestRun, sharedFileRead, !needsUpdate, data.counts.unreadable == 0, let folder = clipsFolder else { return }
+        let ids = data.soundsToClear(now: Date())
+        guard !ids.isEmpty else { return }
+        io.async {
+            for id in ids { for name in [Note.clipName(id), NoteWords.commentName(id)] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) } }
+        }
+    }
 
     // Queue (episode ids, see `EpisodeMark.id`)
     @discardableResult func queueAdd(_ episode: FeedEpisode, next: Bool = false) -> Bool {
@@ -787,7 +818,7 @@ final class Store {
     // MARK: Undo
 
     /// What can be taken back right away. It goes by itself after a while.
-    struct Undo: Equatable { var text: String; var at: Date; var isNote = false }
+    struct Undo: Equatable { var text: String; var at: Date; var isNote = false; var archived: [String] = []; var intoArchive = false }
     private(set) var undo: Undo?
     private var undoGoes: Task<Void, Never>?
     private func offer(_ u: Undo) {
@@ -814,7 +845,8 @@ final class Store {
     func takeBack() {
         guard let u = undo else { return }
         withAnimation { undo = nil }
-        if !u.isNote { _ = change { $0.putBack(removedAt: u.at) } }
+        if !u.archived.isEmpty { _ = change { $0.archive(u.archived, !u.intoArchive) } }
+        else if !u.isNote { _ = change { $0.putBack(removedAt: u.at) } }
     }
 
     /// A change made by hand on a page with Save: written right away, not in 0.4 s.

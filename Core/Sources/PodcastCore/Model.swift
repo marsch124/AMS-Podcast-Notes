@@ -225,6 +225,14 @@ public struct Note: Record, Sendable {
     /// The words as he corrected them, with their own time. The heard words stay beside them.
     public var fixedWords: String
     public var fixedAt: Date
+    // Since 0.5.
+    /// Kept and not looked at yet. A note from before 0.5 counts as looked at. Once looked at anywhere, it stays so.
+    public var isNew: Bool
+    /// He is done with it: it left the list for the archive. With its own time.
+    public var archived: Bool
+    public var archivedAt: Date
+    /// When the app handed it to PARAGON by itself (since 0.6): that happens once, whichever device does it.
+    public var sentAt: Date?
 
     public var episodeID: String { EpisodeMark.id(showID: showID, key: episodeKey) }
     /// The name every note's sound bit gets.
@@ -238,12 +246,13 @@ public struct Note: Record, Sendable {
         self.from = from; self.to = to; self.pressedAt = pressedAt; self.state = state; self.language = language; self.words = words
         self.summary = summary; self.comment = comment; self.ownWords = ownWords; self.clipFile = clipFile
         wordTimes = ""; fromShow = false; title = ""; titleAt = Note.never; fixedWords = ""; fixedAt = Note.never
+        isNew = true; archived = false; archivedAt = Note.never
     }
     private static let never = Date(timeIntervalSince1970: 0)
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, changedAt, removedAt, putBackAt, showID, showTitle, episodeKey, episodeTitle, episodeDate, from, to, pressedAt
         case state, stateWhy, language, words, summary, comment, wordsChangedAt, ownWords, ownChangedAt, clipFile
-        case clipFrom, clipTo, wordTimes, fromShow, title, titleAt, fixedWords, fixedAt
+        case clipFrom, clipTo, wordTimes, fromShow, title, titleAt, fixedWords, fixedAt, isNew, archived, archivedAt, sentAt
     }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -261,6 +270,7 @@ public struct Note: Record, Sendable {
         clipFile = try c.get(.clipFile, "")
         clipFrom = try c.opt(.clipFrom); clipTo = try c.opt(.clipTo); wordTimes = try c.get(.wordTimes, ""); fromShow = try c.get(.fromShow, false)
         title = try c.get(.title, ""); titleAt = try c.get(.titleAt, Note.never); fixedWords = try c.get(.fixedWords, ""); fixedAt = try c.get(.fixedAt, Note.never)
+        isNew = try c.get(.isNew, false); archived = try c.get(.archived, false); archivedAt = try c.get(.archivedAt, Note.never); sentAt = try c.opt(.sentAt)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -277,6 +287,9 @@ public struct Note: Record, Sendable {
         if fromShow { try c.encode(fromShow, forKey: .fromShow) }
         if titleAt > Note.never { try c.encode(title, forKey: .title); try c.encode(titleAt, forKey: .titleAt) }
         if fixedAt > Note.never { try c.encode(fixedWords, forKey: .fixedWords); try c.encode(fixedAt, forKey: .fixedAt) }
+        if isNew { try c.encode(isNew, forKey: .isNew) }
+        if archivedAt > Note.never { try c.encode(archived, forKey: .archived); try c.encode(archivedAt, forKey: .archivedAt) }
+        try c.encodeIfPresent(sentAt, forKey: .sentAt)
         try e.write(extra)
     }
 
@@ -345,6 +358,23 @@ public struct Note: Record, Sendable {
         fixedWords = t
         touch(now); fixedAt = changedAt
     }
+    /// He opened it.
+    public mutating func look(now: Date = .stamp) {
+        guard isNew else { return }
+        isNew = false
+        touch(now)
+    }
+    /// It was handed to PARAGON by itself.
+    public mutating func setSent(now: Date = .stamp) {
+        guard sentAt == nil else { return }
+        touch(now); sentAt = changedAt
+    }
+    /// Into the archive, or back into the list.
+    public mutating func setArchived(_ on: Bool, now: Date = .stamp) {
+        guard on != archived else { return }
+        archived = on
+        touch(now); archivedAt = changedAt
+    }
     /// The words to show, search and send: corrected ones first.
     public var shownWords: String { fixedWords.trimmed.isEmpty ? words : fixedWords }
     /// The one line, with the names put right that he corrected in the words.
@@ -375,9 +405,12 @@ public struct Note: Record, Sendable {
         if older.titleAt > titleAt { out.title = older.title; out.titleAt = older.titleAt }
         if older.fixedAt > fixedAt { out.fixedWords = older.fixedWords; out.fixedAt = older.fixedAt }
         if older.ownChangedAt > ownChangedAt { out.ownWords = older.ownWords; out.ownChangedAt = older.ownChangedAt }
+        if older.archivedAt > archivedAt { out.archived = older.archived; out.archivedAt = older.archivedAt }
+        out.isNew = isNew && older.isNew
+        out.sentAt = [sentAt, older.sentAt].compactMap { $0 }.min()
         return out
     }
-    public mutating func stampAll(_ now: Date) { changedAt = now; wordsChangedAt = now; ownChangedAt = now; titleAt = now; fixedAt = now }
+    public mutating func stampAll(_ now: Date) { changedAt = now; wordsChangedAt = now; ownChangedAt = now; titleAt = now; fixedAt = now; archivedAt = now }
 }
 
 // MARK: - The queue
@@ -483,14 +516,22 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var sameLoudness: Bool
     /// `MobileDownloads`; a word a newer version adds counts as "never" here and stays in the file.
     public var mobile: String
+    /// Notes stand by date instead of by episode (since 0.5).
+    public var notesByDate: Bool
+    // Since 0.6.
+    /// Every note kept after this moment goes to PARAGON by itself; nil = off.
+    public var sendAllSince: Date?
+    /// Anna's phone number or Apple account address, for the button with her name.
+    public var anna: String
     public var mobileDownloads: MobileDownloads { MobileDownloads(rawValue: mobile) ?? .never }
 
     public static let speeds: ClosedRange<Double> = 0.8...3
     public init(now: Date = Date(timeIntervalSince1970: 0)) {
         changedAt = now; secondsBefore = 30; secondsAfter = 15; speed = 1; sayKept = true; askComment = true; downloadsPerShow = 3; sleepMinutes = 30; buzz = true; doubleKeeps = false
-        jumpBack = 15; jumpAhead = 30; stepBack = 3; skipSilence = false; clearVoices = false; sameLoudness = true; mobile = MobileDownloads.never.rawValue
+        jumpBack = 15; jumpAhead = 30; stepBack = 3; skipSilence = false; clearVoices = false; sameLoudness = true; mobile = MobileDownloads.never.rawValue; notesByDate = false
+        sendAllSince = nil; anna = ""
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps, jumpBack, jumpAhead, stepBack, skipSilence, clearVoices, sameLoudness, mobile }
+    enum CodingKeys: String, CodingKey, CaseIterable { case changedAt, secondsBefore, secondsAfter, speed, sayKept, askComment, downloadsPerShow, sleepMinutes, buzz, doubleKeeps, jumpBack, jumpAhead, stepBack, skipSilence, clearVoices, sameLoudness, mobile, notesByDate, sendAllSince, anna }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self), std = AppSettings()
         changedAt = try c.get(.changedAt, std.changedAt)
@@ -500,7 +541,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         buzz = try c.get(.buzz, std.buzz); doubleKeeps = try c.get(.doubleKeeps, std.doubleKeeps)
         jumpBack = Jump.tidy(try c.get(.jumpBack, std.jumpBack)); jumpAhead = Jump.tidy(try c.get(.jumpAhead, std.jumpAhead)); stepBack = try c.get(.stepBack, std.stepBack)
         skipSilence = try c.get(.skipSilence, std.skipSilence); clearVoices = try c.get(.clearVoices, std.clearVoices); sameLoudness = try c.get(.sameLoudness, std.sameLoudness)
-        mobile = try c.get(.mobile, std.mobile)
+        mobile = try c.get(.mobile, std.mobile); notesByDate = try c.get(.notesByDate, std.notesByDate)
+        sendAllSince = try c.opt(.sendAllSince); anna = try c.get(.anna, "")
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -510,7 +552,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         try c.encode(downloadsPerShow, forKey: .downloadsPerShow); try c.encode(sleepMinutes, forKey: .sleepMinutes)
         try c.encode(buzz, forKey: .buzz); try c.encode(doubleKeeps, forKey: .doubleKeeps)
         try c.encode(jumpBack, forKey: .jumpBack); try c.encode(jumpAhead, forKey: .jumpAhead); try c.encode(stepBack, forKey: .stepBack)
-        try c.encode(skipSilence, forKey: .skipSilence); try c.encode(clearVoices, forKey: .clearVoices); try c.encode(sameLoudness, forKey: .sameLoudness); try c.encode(mobile, forKey: .mobile)
+        try c.encode(skipSilence, forKey: .skipSilence); try c.encode(clearVoices, forKey: .clearVoices); try c.encode(sameLoudness, forKey: .sameLoudness); try c.encode(mobile, forKey: .mobile); try c.encode(notesByDate, forKey: .notesByDate)
+        try c.encodeIfPresent(sendAllSince, forKey: .sendAllSince); if !anna.isEmpty { try c.encode(anna, forKey: .anna) }
         try e.write(extra)
     }
     /// A speed he can really have: inside 0.8 … 3, in steps of 0.1.
@@ -521,7 +564,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
 public struct Library: Codable, Equatable, Sendable {
     /// Raised by one whenever a stored field is added.
-    public static let currentFormat = 3
+    public static let currentFormat = 5
     /// The oldest format whose meaning this version still writes.
     public static let leastFormat = 1
     public var format: Int
@@ -619,6 +662,18 @@ public struct Library: Codable, Equatable, Sendable {
     public mutating func removeNote(_ id: String, now: Date = .stamp) {
         guard var n = notes[id], !n.isRemoved else { return }
         n.remove(now); notes.put(n)
+    }
+    /// Several at once, all with the very same moment, so that one Undo brings them all back.
+    public mutating func removeNotes(_ ids: [String], now: Date = .stamp) {
+        let list = ids.compactMap { note($0) }
+        let at = list.map { $0.changedAt.addingTimeInterval(0.001).toMillisecond }.reduce(now, max)
+        for var n in list { n.remove(at); notes.put(n) }
+    }
+    public mutating func putBackNotes(_ ids: [String], now: Date = .stamp) {
+        for id in ids { if var n = notes[id], n.isRemoved { n.putBack(now); notes.put(n) } }
+    }
+    public mutating func archive(_ ids: [String], _ on: Bool, now: Date = .stamp) {
+        for id in ids { if var n = note(id) { n.setArchived(on, now: now); notes.put(n) } }
     }
     /// The names he taught, by the alphabet.
     public var liveNames: [NameFix] { names.live.sorted { $0.right.localizedStandardCompare($1.right) == .orderedAscending } }
