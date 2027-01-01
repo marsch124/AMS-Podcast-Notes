@@ -119,8 +119,11 @@ final class NoteMaker {
 
     // MARK: What the player asks
 
-    /// This iPhone took the note.
-    func isMine(_ noteID: String) -> Bool { mine.contains(noteID) }
+    @ObservationIgnored var onPressed: ((String) -> Void)?
+    /// What he said after the press is recorded and not yet words.
+    func hasOpenComment(_ noteID: String) -> Bool {
+        [NoteMaker.commentInTheMaking(noteID), NoteMaker.commentFinished(noteID)].contains { FileManager.default.fileExists(atPath: $0.path) }
+    }
 
     /// A note was pressed on this iPhone: it is this iPhone's to finish.
     func adopt(_ noteID: String) {
@@ -174,7 +177,11 @@ final class NoteMaker {
                 for note in notes {
                     // A new press came while words were being made: its sound is cut first.
                     if words, again { break }
-                    if store.data.notes[note.id]?.isRemoved ?? true { if !words { forget(note.id) }; continue }
+                    if let now = store.data.notes[note.id], !now.isRemoved {} else {
+                        // In the bin everything of it is kept: he may put it back.
+                        if !words, !(store.data.notes[note.id].map { Bin.holds($0, now: Date()) } ?? false) { forget(note.id) }
+                        continue
+                    }
                     if await step(note.id, words: words) { waits = true }
                 }
             }
@@ -384,7 +391,7 @@ final class NoteMaker {
                 if store.hasReadSharedFile, !store.ownCopyOutOfReach { Files.remove(file) } else { waits = true }
                 continue
             }
-            if note.isRemoved { Files.remove(file); continue }
+            if note.isRemoved { if !Bin.holds(note, now: Date()) { Files.remove(file) }; continue }
             guard let folder = store.clipsFolder else { waits = true; continue }
             // A voice was heard in it, so it is never thrown away: no words in any language = kept as sound.
             var text = NoteWords.commentAsSound

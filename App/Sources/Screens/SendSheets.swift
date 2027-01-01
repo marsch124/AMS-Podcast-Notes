@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 enum SendSheet: String, Identifiable, CaseIterable { case task, picture, book, anna, message, apps; var id: String { rawValue } }
 
 extension View {
-    func sendSheets(_ sheet: Binding<SendSheet?>, note: Note?) -> some View {
+    func sendSheets(_ sheet: Binding<SendSheet?>, note: Note?, say: @escaping (String) -> Void) -> some View {
         self.sheet(item: sheet) { s in
             Group {
                 if let note {
@@ -14,7 +14,7 @@ extension View {
                     case .task: TaskSheet(note: note)
                     case .picture: PictureSheet(note: note)
                     case .book: BookSheet(note: note)
-                    case .anna: AnnaSheet { sheet.wrappedValue = nil; afterAddress(sheet, note) }
+                    case .anna: AnnaSheet { sheet.wrappedValue = nil; afterAddress(sheet, note, say) }
                     case .message, .apps:
                         #if os(iOS)
                         if s == .message { MessagePage(address: note.annaAddress, text: ShareText.text(note)) { sheet.wrappedValue = nil }.ignoresSafeArea() }
@@ -25,16 +25,16 @@ extension View {
                     }
                 }
             }
-            .notSavedAlert().testLook()
+            .tint(Theme.note).notSavedAlert().testLook()
         }
     }
-    private func afterAddress(_ sheet: Binding<SendSheet?>, _ note: Note) {
+    private func afterAddress(_ sheet: Binding<SendSheet?>, _ note: Note, _ say: @escaping (String) -> Void) {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(500))
             #if os(iOS)
-            if Messages.canSend { sheet.wrappedValue = .message }
+            if Messages.canSend { sheet.wrappedValue = .message } else { say("This device cannot send messages.") }
             #else
-            _ = Messages.open(to: note.annaAddress, text: ShareText.text(note))
+            if !Messages.open(to: note.annaAddress, text: ShareText.text(note)) { say("Messages did not open.") }
             #endif
         }
     }
@@ -228,7 +228,6 @@ private struct PictureSheet: View {
         }
         .macSheet(width: 460, height: 560)
         .task(id: withWords) { await draw() }
-        .onDisappear { if let file { try? FileManager.default.removeItem(at: file) } }
         .screenID("picture-screen")
     }
     /// Drawn once for each choice, never while the page redraws itself.
@@ -240,7 +239,11 @@ private struct PictureSheet: View {
         let r = ImageRenderer(content: NoteCard(note: note, cover: cover, tone: tone, withWords: withWords))
         r.scale = 3
         guard let made = r.cgImage else { return }
-        let to = FileManager.default.temporaryDirectory.appendingPathComponent(FileName.safe(note.headline, limit: 40) + ".png")
+        // The one he shared may still be read by another app: pictures go a day later.
+        let box = FileManager.default.temporaryDirectory.appendingPathComponent("Pictures", isDirectory: true), fm = FileManager.default
+        for old in (try? fm.contentsOfDirectory(at: box, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] where ((try? old.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast).timeIntervalSinceNow < -86_400 { try? fm.removeItem(at: old) }
+        try? fm.createDirectory(at: box, withIntermediateDirectories: true)
+        let to = box.appendingPathComponent(FileName.safe(note.headline, limit: 40) + ".png")
         guard let d = CGImageDestinationCreateWithURL(to as CFURL, UTType.png.identifier as CFString, 1, nil) else { return }
         CGImageDestinationAddImage(d, made, nil)
         image = made; file = CGImageDestinationFinalize(d) ? to : nil

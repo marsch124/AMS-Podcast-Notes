@@ -23,8 +23,11 @@ struct PodcastNotesApp: App {
         Window("What's new", id: "news") { NavigationStack { WhatsNewView() }.testLook() }.defaultSize(width: 520, height: 700)
         #else
         WindowGroup { root }
-            .backgroundTask(.appRefresh(Notices.task)) { await parts.feeds.readTold(); await parts.notices.plan() }
-            .onChange(of: phase) { _, now in if now == .background { parts.notices.plan() } }
+            .backgroundTask(.appRefresh(Notices.task)) {
+                // Planned first: should iOS stop the app on the way, there is a next time.
+                await parts.notices.plan(); await parts.feeds.readTold(); await parts.notices.sent()
+            }
+            .onChange(of: phase) { _, now in if now == .background { parts.notices.plan() } else if now == .active { parts.notices.askIfNeeded(); parts.noteMaker.kick() } }
         #endif
     }
     private var root: some View { RootView().appParts(parts).testLook() }
@@ -49,6 +52,7 @@ final class AppParts {
 
     init() {
         store = Store()
+        Palette.shared.take(store.data.settings)
         desk = Desk()
         // ENGINE: the feeds fetch new episodes, the note maker waits for episodes, a sound bit pauses the podcast.
         downloads = Downloads(store: store)
@@ -60,7 +64,10 @@ final class AppParts {
         player = Player(store: store, downloads: downloads, noteMaker: noteMaker, clips: clips)
         facts = EpisodeFacts(feeds: feeds, downloads: downloads)
         let maker = noteMaker
-        out = SendOut(store: store) { maker.isMine($0) }
+        out = SendOut(store: store) { maker.hasOpenComment($0) }
+        let out = self.out
+        maker.onPressed = { out.pressed($0) }
+        store.onPutBack = { maker.kick() }
         #if os(iOS)
         notices = Notices(store: store, desk: desk)
         let notices = self.notices

@@ -156,7 +156,7 @@ private struct UpcomingPage: View {
     @Environment(Store.self) private var store
     @Environment(Feeds.self) private var feeds
     var body: some View {
-        let dates = { (s: Show) in feeds.episodes(for: s).compactMap(\.date) }
+        let dates = { (s: Show) in feeds.episodes(for: s).prefix(60).compactMap(\.date) }
         let days = Upcoming.days(store.data.liveShows, dates: dates, now: AppClock.now)
         List {
             ForEach(days) { d in
@@ -295,10 +295,10 @@ struct ShowPage: View {
         .refreshable { await feeds.refresh(show: show) }
         .navigationTitle(show.title).inlineTitle()
         .confirmationDialog("Mark as played?", isPresented: Binding(get: { markUpTo != nil }, set: { if !$0 { markUpTo = nil } }), titleVisibility: .visible, presenting: markUpTo) { e in
-            Button("Mark as played") { store.markPlayed(upTo: e) }.accessibilityIdentifier("older-played-yes")
+            Button("Mark as played") { if store.markPlayed(upTo: e), let now = store.data.show(show.id) { downloads.clearPlayed(show: now, episodes: episodes) } }.accessibilityIdentifier("older-played-yes")
             Button("Cancel", role: .cancel) {}
         } message: { e in
-            Text("“\(e.title)” and all older episodes of this show: \(count(episodes.count { ($0.date ?? .distantPast) <= (e.date ?? .distantPast) && !store.data.isPlayed($0) }, "episode")). Your notes stay.")
+            Text("“\(e.title)” and all older episodes of this show: \(count(older(e, show), "episode")). Your notes stay.")
         }
         .sheet(isPresented: $setting) { ShowSettingsSheet(show: show, onRemoved: onRemoved).notSavedAlert().testLook() }
     }
@@ -348,6 +348,11 @@ struct ShowPage: View {
         }
     }
 
+    /// So many would change: with a date, not newer, not played yet.
+    private func older(_ e: FeedEpisode, _ show: Show) -> Int {
+        let list = feeds.episodes(for: show).filter { x in x.date.map { $0 <= e.date ?? .distantPast } ?? false }
+        return list.count - store.data.playedIDs(list, of: show).count
+    }
     private func toQueue(_ e: FeedEpisode, next: Bool) {
         if store.queueAdd(e, next: next) { store.say(next ? "Plays next" : "Added to the queue") }
     }
@@ -385,6 +390,7 @@ struct ShowSettingsSheet: View {
     @State private var group: String
     @State private var ownGroup = ""
     @State private var tellProblem: String?
+    @Environment(Feeds.self) private var feeds
 
     init(show: Show, onRemoved: @escaping () -> Void) {
         self.show = show; self.onRemoved = onRemoved
@@ -459,10 +465,10 @@ struct ShowSettingsSheet: View {
     private func save() {
         // A new name that only differs in capitals is the group that is there.
         let typed = ownGroup.trimmed
-        let g = group == Self.newGroup ? groups.first { $0.lowercased() == typed.lowercased() } ?? typed : group
+        let g = group != Self.newGroup ? group : typed.isEmpty ? show.group : groups.first { $0.lowercased() == typed.lowercased() } ?? typed
         guard store.editShow(show.id, { $0.downloadsBySelf = bySelf; $0.speed = speed; $0.skipStart = opening; $0.skipEnd = end; $0.tells = tells; $0.group = g }) else { return }
         #if os(iOS)
-        if tells, !show.tells { Notices.begin(showID: show.id) }
+        if tells, !show.tells { Notices.begin(showID: show.id, list: feeds.episodes(for: show)) }
         #endif
         dismiss()
     }
@@ -534,7 +540,7 @@ struct AddShowSheet: View {
             let asks = Suggest.asks(store.data.liveNotes.map { (TopicBook.of($0), $0.language) })
             var seen = Set(store.data.liveShows.map(\.id))
             for a in asks {
-                let found = await feeds.search(a.word).filter { seen.insert($0.id).inserted }.prefix(4)
+                let found = await feeds.search(a.word, quiet: true).filter { seen.insert($0.id).inserted }.prefix(4)
                 if Task.isCancelled { return }
                 if !found.isEmpty { ideas.append(Idea(ask: a, shows: Array(found))) }
             }

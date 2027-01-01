@@ -43,10 +43,15 @@ public extension Library {
         guard let upTo = show(e.showID)?.playedUpTo, let d = e.date else { return false }
         return d <= upTo
     }
+    /// The played ones of one show's list, looked up in one go (a list may hold a thousand).
+    func playedIDs(_ list: some Sequence<FeedEpisode>, of show: Show) -> Set<String> {
+        let marks = Dictionary(episodes.live.filter { $0.showID == show.id }.map { ($0.key, $0.played) }, uniquingKeysWith: { a, _ in a })
+        return Set(list.filter { e in marks[e.key] ?? (e.date.flatMap { d in show.playedUpTo.map { d <= $0 } } ?? false) }.map(\.id))
+    }
     /// This episode and every older one of its show count as played. Nothing he kept or queued is touched.
     mutating func markPlayed(upTo e: FeedEpisode, now: Date = .stamp) {
         guard let day = e.date, var s = show(e.showID) else { return }
-        s.playedUpTo = max(day, s.playedUpTo ?? day); s.touch(now); shows.put(s)
+        s.playedUpTo = max(day, s.playedUpTo ?? day); s.playedSetAt = max(now, (s.playedSetAt ?? .distantPast).addingTimeInterval(0.001)); s.touch(now); shows.put(s)
         for var m in episodes.live where m.showID == e.showID && !m.played && (m.date.map { $0 <= day } ?? false) { m.played = true; m.position = 0; m.touch(now); episodes.put(m) }
     }
     /// When he last played or kept something of each show.
@@ -106,7 +111,7 @@ public enum Rhythm: Equatable, Sendable {
             let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
             let list = d.sorted { ($0 + 5) % 7 < ($1 + 5) % 7 }.compactMap { (1...7).contains($0) ? names[$0 - 1] : nil }
             return list.count < 2 ? list.first.map { $0 + "s" } ?? "" : list.dropLast().joined(separator: ", ") + " and " + list.last!
-        case .every(let n): return n % 7 == 0 ? "Every \(n / 7) weeks" : n >= 27 && n <= 32 ? "Every month" : "About every \(n) days"
+        case .every(let n): return n == 1 ? "Every day" : n == 7 ? "Every week" : n % 7 == 0 ? "Every \(n / 7) weeks" : n >= 27 && n <= 32 ? "Every month" : "About every \(n) days"
         }
     }
 }
@@ -132,11 +137,25 @@ public enum Upcoming {
     }
 }
 
-/// Which episodes he is told of.
-public enum NewEpisodes {
-    /// Came out after `since` (the moment he switched it on, or the newest he was told of), not older than a week, newest first; at most three.
-    public static func toTell(_ list: [FeedEpisode], since: Date, now: Date) -> [FeedEpisode] {
-        Array(list.filter { e in e.date.map { $0 > since && $0 <= now.addingTimeInterval(3600) && now.timeIntervalSince($0) < 7 * 86_400 } ?? false }.sorted { $0.date! > $1.date! }.prefix(3))
+/// Which episodes he is told of: those not seen in the feed before. A feed may bring one late with an older date.
+public struct Told: Codable, Equatable, Sendable {
+    /// When he switched it on (on this iPhone).
+    public var began: Date
+    /// The feed's keys of the last days already known.
+    public var seen: Set<String>
+    private static let week = 7 * 86_400.0
+    private static func recent(_ list: [FeedEpisode], _ now: Date) -> [FeedEpisode] { list.filter { e in e.date.map { now.timeIntervalSince($0) < week && $0 <= now.addingTimeInterval(3600) } ?? false } }
+    /// All that is there now is known already.
+    public init(began: Date, list: [FeedEpisode]) { self.began = began; seen = Set(Told.recent(list, began).map(\.key)) }
+    /// The new ones, newest first, at most three; all of them count as known from now on.
+    public mutating func take(_ list: [FeedEpisode], now: Date) -> [FeedEpisode] {
+        let recent = Told.recent(list, now)
+        // A day's leeway: many feeds date an episode at midnight.
+        let new = recent.filter { !seen.contains($0.key) && $0.date! > began.addingTimeInterval(-86_400) }.sorted { $0.date! > $1.date! }
+        // What has just left the feed for a moment stays known.
+        if seen.count > 500 { seen = [] }
+        seen.formUnion(recent.map(\.key))
+        return Array(new.prefix(3))
     }
 }
 

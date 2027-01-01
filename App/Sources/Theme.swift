@@ -45,7 +45,10 @@ enum Theme {
     /// Grey detail inside a list heading, where the system's own grey is dimmed twice.
     static func quiet(_ scheme: ColorScheme) -> Color { scheme == .dark ? Color(white: 0.66) : Color(white: 0.42) }
     static func ink(_ c: Color, _ scheme: ColorScheme) -> Color {
-        let r = c.resolve(in: EnvironmentValues())
+        var env = EnvironmentValues()
+        // The calm look has softer colours of its own for the night.
+        if scheme == .dark, Palette.shared.isEvening { env.colorScheme = .dark }
+        let r = c.resolve(in: env)
         let rgb = [Double(r.red), Double(r.green), Double(r.blue)]
         if scheme == .dark {
             // On its own wash over a dark card, 6 to 1.
@@ -270,8 +273,9 @@ enum LaunchArg {
 /// `-look dark` / `-look light` force the look for pictures.
 struct TestLook: ViewModifier {
     private static let forced: ColorScheme? = {
+        if LaunchArg.has("-evening") { return nil }
         let v = LaunchArg.value("-look")
         return v == "dark" ? .dark : v == "light" ? .light : nil
     }()
-    func body(content: Content) -> some View { content.preferredColorScheme(TestLook.forced ?? (Palette.shared.isEvening ? .dark : nil)) }
+    func body(content: Content) -> some View { content.preferredColorScheme(TestLook.forced) }
 }

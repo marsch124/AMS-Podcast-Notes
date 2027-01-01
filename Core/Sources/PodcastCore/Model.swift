@@ -78,6 +78,10 @@ public struct Show: Record, Sendable {
     public var tells: Bool
     /// Every episode up to this day counts as played, unless it has a mark of its own.
     public var playedUpTo: Date?
+    /// When he said so. The last word counts, so a safety copy brought back can take it back.
+    public var playedSetAt: Date?
+    /// When he last chose the group or the message: another device's newer feed data never undoes them.
+    public var chosenAt: Date?
 
     /// The same show added on two devices is ONE show: its id comes from its feed address.
     public static func id(forFeed feed: String) -> String { "show_" + shortHash(Feed.normal(feed)) }
@@ -86,7 +90,7 @@ public struct Show: Record, Sendable {
         id = Show.id(forFeed: feed); changedAt = now; addedAt = now
         self.title = title; self.author = author; self.feed = feed; self.artwork = artwork; self.language = language; self.downloadsBySelf = downloadsBySelf; skipStart = 0; skipEnd = 0; group = ""; tells = false
     }
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, changedAt, removedAt, putBackAt, title, author, feed, artwork, language, downloadsBySelf, addedAt, speed, skipStart, skipEnd, group, tells, playedUpTo }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, changedAt, removedAt, putBackAt, title, author, feed, artwork, language, downloadsBySelf, addedAt, speed, skipStart, skipEnd, group, tells, playedUpTo, playedSetAt, chosenAt }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -94,7 +98,7 @@ public struct Show: Record, Sendable {
         title = try c.get(.title, ""); author = try c.get(.author, ""); feed = try c.get(.feed, ""); artwork = try c.get(.artwork, "")
         language = try c.get(.language, ""); downloadsBySelf = try c.get(.downloadsBySelf, true); addedAt = try c.get(.addedAt, changedAt)
         speed = try c.opt(.speed); skipStart = try c.get(.skipStart, 0); skipEnd = try c.get(.skipEnd, 0)
-        group = try c.get(.group, ""); tells = try c.get(.tells, false); playedUpTo = try c.opt(.playedUpTo)
+        group = try c.get(.group, ""); tells = try c.get(.tells, false); playedUpTo = try c.opt(.playedUpTo); playedSetAt = try c.opt(.playedSetAt); chosenAt = try c.opt(.chosenAt)
         extra = try d.extra(besides: CodingKeys.self)
     }
     public func encode(to e: Encoder) throws {
@@ -103,9 +107,16 @@ public struct Show: Record, Sendable {
         try c.encode(title, forKey: .title); try c.encode(author, forKey: .author); try c.encode(feed, forKey: .feed); try c.encode(artwork, forKey: .artwork)
         try c.encode(language, forKey: .language); try c.encode(downloadsBySelf, forKey: .downloadsBySelf); try c.encode(addedAt, forKey: .addedAt)
         try c.encodeIfPresent(speed, forKey: .speed); if skipStart > 0 { try c.encode(skipStart, forKey: .skipStart) }; if skipEnd > 0 { try c.encode(skipEnd, forKey: .skipEnd) }
-        if !group.isEmpty { try c.encode(group, forKey: .group) }; if tells { try c.encode(tells, forKey: .tells) }; try c.encodeIfPresent(playedUpTo, forKey: .playedUpTo)
+        if !group.isEmpty { try c.encode(group, forKey: .group) }; if tells { try c.encode(tells, forKey: .tells) }; try c.encodeIfPresent(playedUpTo, forKey: .playedUpTo); try c.encodeIfPresent(playedSetAt, forKey: .playedSetAt); try c.encodeIfPresent(chosenAt, forKey: .chosenAt)
         try e.write(extra)
     }
+    public func taking(from older: Show) -> Show {
+        var out = self
+        if (older.chosenAt ?? .distantPast) > (chosenAt ?? .distantPast) { out.group = older.group; out.tells = older.tells; out.chosenAt = older.chosenAt }
+        if (older.playedSetAt ?? .distantPast) > (playedSetAt ?? .distantPast) { out.playedUpTo = older.playedUpTo; out.playedSetAt = older.playedSetAt }
+        return out
+    }
+    public mutating func stampAll(_ now: Date) { changedAt = now; chosenAt = now; playedSetAt = now }
     /// The first part of the language, lower case: "sv" for "sv-SE".
     public var languageCode: String { language.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? "" }
 }

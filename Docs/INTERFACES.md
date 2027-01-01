@@ -134,3 +134,12 @@ The engine classes get the store in their `init` (`Player(store:downloads:noteMa
 - `EpisodeFacts` (environment): `look(_:duration:)`, `episodeID`, `chapters`, `text`, `isVideo`. `SoundReader`, `SoundTap` (iOS), `VideoSound`.
 - `Downloads.fetch(id:audio:auto:small:)`; `Feeds.text(showID:key:)`.
 - Background downloads do not work in an unsigned simulator build: sign it ad hoc to try them.
+
+## 0.5 to 0.8
+- Core `NoteList.swift` (`NotesPlace`, `NoteFilter`, `NoteGroups`, `Bin`), `Topics.swift`, `SendOut.swift` (`Paragon`, `ParagonLine`, `BookTip`, `ShowFile`, `Markdown`, `PlainFolder`, `PictureWords`), `Shelf.swift` (`ShowOrder`, `ShowGroups`, `Quiet`, `Rhythm`, `Upcoming`, `Told`, `EpisodeSearch`, `Suggest`, `Library.isPlayed / playedIDs(_:of:) / markPlayed(upTo:)`), `Look.swift` (`PaintPart`, `PaintChoice`, `Evening`, `soundsToRetire`). `Library.currentFormat` 7, `leastFormat` 1.
+- `Show.group / tells / playedUpTo / chosenAt`: `Show.taking(from:)` keeps the group, the bell and the "played up to" chosen last (`chosenAt`, `playedSetAt`), whichever device's feed read is newer.
+- `SendOut` (app): `pressed(_:)` remembers the notes of this iPhone until they are sent (`Notes/to send from here.json`; `paragonHandedOver` in UserDefaults); `commentOpen` holds a note back while his comment is still sound. `ShowFile.lostHeading` = the file is left alone.
+- `Notices`: `begin(showID:list:)`, `askIfNeeded()`, `plan()`, `sent()`. Background refresh `com.schabbauer.AMSPodcastNotes.refresh`: plan, `Feeds.readTold()`, `sent()`.
+- `NoteMaker.onPressed`, `hasOpenComment(_:)`; `Store.onPutBack`. A note in the bin keeps its unfinished files until `Bin.holds` ends.
+- `Palette.shared` holds his colours; `FollowsLook` keeps it in step and sets the evening's dark look on the windows themselves.
+- App groups `group.com.schabbauer.amspara` and `group.com.schabbauer.AMSReadingCompanion` are only used to hand something over; the app's own data never lies there.

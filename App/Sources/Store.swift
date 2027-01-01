@@ -701,6 +701,7 @@ final class Store {
     @discardableResult func editShow(_ id: String, _ body: (inout Show) -> Void) -> Bool {
         guard let old = data.show(id) else { return false }
         var s = old; body(&s)
+        if s.group != old.group || s.tells != old.tells { s.chosenAt = max(.stamp, (old.chosenAt ?? .distantPast).addingTimeInterval(0.001)) }
         return s == old || change { s.touch(); $0.shows.put(s) }
     }
     /// What the feed says about the show (title, author, picture, language): taken in without an alert.
@@ -767,14 +768,20 @@ final class Store {
     @discardableResult func removeNotes(_ ids: [String]) -> Bool {
         remove(ids.count == 1 ? data.note(ids[0])?.headline ?? "Note" : "\(ids.count) notes") { $0.removeNotes(ids, now: $1) }
     }
+    /// A note came back from the bin: the one who makes notes looks whether it still needs something.
+    @ObservationIgnored var onPutBack: (() -> Void)?
     /// Out of the bin, back to where they were.
     @discardableResult func putBackNotes(_ ids: [String]) -> Bool {
         guard change({ $0.putBackNotes(ids) }) else { return false }
+        onPutBack?()
         say(ids.count == 1 ? "Put back" : "\(ids.count) notes put back")
         return true
     }
     /// Into the archive, or out of it. Undo is offered.
     @discardableResult func archive(_ ids: [String], _ on: Bool = true) -> Bool {
+        // Undo touches only those that really moved.
+        let ids = ids.filter { data.note($0).map { $0.archived != on } ?? false }
+        guard !ids.isEmpty else { return true }
         guard change({ $0.archive(ids, on) }) else { return false }
         offer(Undo(text: (ids.count == 1 ? "" : "\(ids.count) notes ") + (on ? "In the archive" : "Out of the archive"), at: .stamp, archived: ids, intoArchive: on))
         return true
@@ -860,7 +867,7 @@ final class Store {
         guard let u = undo else { return }
         withAnimation { undo = nil }
         if !u.archived.isEmpty { _ = change { $0.archive(u.archived, !u.intoArchive) } }
-        else if !u.isNote { _ = change { $0.putBack(removedAt: u.at) } }
+        else if !u.isNote { _ = change { $0.putBack(removedAt: u.at) }; onPutBack?() }
     }
 
     /// A change made by hand on a page with Save: written right away, not in 0.4 s.

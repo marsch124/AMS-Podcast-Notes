@@ -37,6 +37,13 @@ enum Engine {
                 NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorTimedOut, NSURLErrorCannotConnectToHost].contains(e.code)
     }
 
+    @MainActor static var isInBack: Bool {
+        #if os(iOS)
+        return UIApplication.shared.applicationState == .background
+        #else
+        return false
+        #endif
+    }
     @MainActor static var isInFront: Bool {
         #if os(iOS)
         return UIApplication.shared.applicationState == .active

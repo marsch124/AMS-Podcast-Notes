@@ -223,13 +223,24 @@ final class Downloads {
     /// After a feed was read: the newest episodes he has not played come by themselves (Settings says how many).
     func fetchBySelf(show: Show, episodes: [FeedEpisode]) {
         guard Engine.plays, show.downloadsBySelf else { return }
-        let played = Set(store.data.episodes.live.filter { $0.showID == show.id && $0.played }.map(\.id) + episodes.filter { store.data.isPlayed($0) }.map(\.id))
+        clearPlayed(show: show, episodes: episodes)
+        let few = store.data.settings.downloadsPerShow, played = store.data.playedIDs(episodes.prefix(few), of: show)
         for e in AutoDownloads.wanted(episodes, played: played, addedAt: show.addedAt, count: store.data.settings.downloadsPerShow) {
             switch states[e.id] ?? .none {
             case .none, .failed: fetch(id: e.id, audio: e.audio, auto: true, small: MobileDownloads.small.allows(bytes: e.bytes, duration: e.duration, isVideo: e.isVideo))
             default: break
             }
         }
+    }
+
+    /// "This and all older played": files that came by themselves and have no mark of their own go. What he fetched
+    /// himself, queued, plays, or what a note still needs stays.
+    func clearPlayed(show: Show, episodes: [FeedEpisode]) {
+        guard Engine.plays, !listOutOfReach, show.playedUpTo != nil else { return }
+        let mine = episodes.filter { entries[$0.id]?.here == true && entries[$0.id]?.auto == true }
+        guard !mine.isEmpty else { return }
+        let waiting = Set(store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.map(\.episodeID))
+        for id in store.data.playedIDs(mine, of: show) where store.data.episode(id) == nil && !waiting.contains(id) && !store.data.queue.contains(id) && isInUse?(id) != true { remove(id) }
     }
 
     /// Played files go after a day; so do the files of a show he removed. Never one that a note still needs
@@ -239,7 +250,7 @@ final class Downloads {
         guard Engine.plays else { return }
         let waiting = Set(store.data.liveNotes.filter { $0.state == .waitingForSound || $0.state == .makingWords }.map(\.episodeID))
         for (id, e) in entries where e.here {
-            guard !waiting.contains(id), isInUse?(id) != true else { continue }
+            guard !waiting.contains(id), isInUse?(id) != true, !store.data.queue.contains(id) else { continue }
             let showID = String(id.split(separator: "/", maxSplits: 1).first ?? "")
             let showGone = store.hasReadSharedFile && store.data.shows[showID]?.isRemoved == true
             let mark = store.data.episode(id)

@@ -32,11 +32,22 @@ final class Palette: @unchecked Sendable {
 struct FollowsLook: ViewModifier {
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var phase
+    /// Dark on every window and every page on top of it, and back again. (Apple's own modifier leaves an open page dark.)
+    private func dress() {
+        let on = Palette.shared.isEvening
+        #if os(iOS)
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for w in scene.windows where w.overrideUserInterfaceStyle != (on ? .dark : .unspecified) { w.overrideUserInterfaceStyle = on ? .dark : .unspecified } }
+        #else
+        let want: NSAppearance? = on ? NSAppearance(named: .darkAqua) : nil
+        if NSApp.appearance?.name != want?.name { NSApp.appearance = want }
+        #endif
+    }
     func body(content: Content) -> some View {
         let s = store.data.settings
         content
+            .onAppear { dress() }
             .task(id: "\(s.colours.sorted { $0.key < $1.key })|\(s.evening)|\(s.eveningFrom)|\(phase == .active)") {
-                repeat { Palette.shared.take(store.data.settings); try? await Task.sleep(for: .seconds(30)) } while !Task.isCancelled && store.data.settings.evening
+                repeat { Palette.shared.take(store.data.settings); dress(); try? await Task.sleep(for: .seconds(30)) } while !Task.isCancelled && store.data.settings.evening
             }
     }
 }
@@ -161,13 +172,22 @@ struct CheckScreen: View {
         Form {
             Section {
                 ForEach(rows) { r in
-                    Spread {
-                        SettingsRow(symbol: r.symbol, colour: Theme.settings, title: r.title, detail: r.detail)
-                    } second: {
-                        if let fix = r.fix { Button(fix) { repair(r) }.buttonStyle(SoftButton(colour: Theme.settings)).fixedSize().accessibilityIdentifier("check-fix-\(r.id)") }
-                        else { Text(r.state == .fine ? "Fine" : r.state == .open ? "Not now" : "Look here").foregroundStyle(r.state == .look ? Color.primary : .secondary).fontWeight(r.state == .look ? .semibold : .regular).fixedSize() }
+                    Group {
+                        if let fix = r.fix {
+                            Spread {
+                                SettingsRow(symbol: r.symbol, colour: Theme.settings, title: r.title, detail: r.detail)
+                            } second: {
+                                Button(fix) { repair(r) }.buttonStyle(SoftButton(colour: Theme.settings)).fixedSize().accessibilityIdentifier("check-fix-\(r.id)")
+                            }
+                        } else {
+                            // The one word always stands at the end of the line.
+                            HStack {
+                                SettingsRow(symbol: r.symbol, colour: Theme.settings, title: r.title, detail: r.detail).frame(maxWidth: .infinity, alignment: .leading)
+                                Text(r.state == .fine ? "Fine" : r.state == .open ? "Not now" : "Look here").foregroundStyle(r.state == .look ? Color.primary : .secondary).fontWeight(r.state == .look ? .semibold : .regular).fixedSize()
+                            }
+                        }
                     }
-                    .accessibilityIdentifier("check-\(r.id)")
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("check-\(r.id)")
                 }
             } footer: { Text(rows.isEmpty ? "Looking …" : rows.contains { $0.state == .look } ? "Everything else is fine." : "Nothing needs you.").accessibilityIdentifier("check-sum") }
         }
@@ -186,6 +206,7 @@ struct CheckScreen: View {
     private func repair(_ r: Row) {
         #if os(iOS)
         if r.id == "microphone", Permissions.microphone == .notAsked { Task { _ = await Permissions.askMicrophone(); round += 1 }; return }
+        if r.id == "notices", r.fix == "Allow" { Notices.ask(); return }
         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         #endif
     }
@@ -210,8 +231,8 @@ struct CheckScreen: View {
             let line = [here.isEmpty ? "" : "Ready: \(here.joined(separator: ", ")).", later.isEmpty ? "" : "\(later.joined(separator: ", ")) \(later.count == 1 ? "comes" : "come") with the first note.", never.isEmpty ? "" : "Not on this \(Device.word): \(never.joined(separator: ", "))."].filter { !$0.isEmpty }.joined(separator: " ")
             out.append(Row(id: "words", symbol: "text.quote", title: "Words", detail: line, state: here.isEmpty && later.isEmpty ? .look : .fine))
             if store.data.liveShows.contains(where: \.tells) {
-                let p = await Notices.problem()
-                out.append(Row(id: "notices", symbol: "bell.fill", title: "Messages of new episodes", detail: p ?? "Allowed", state: p == nil ? .fine : UIDevice.current.userInterfaceIdiom == .phone ? .look : .open, fix: p != nil && UIDevice.current.userInterfaceIdiom == .phone ? "Open Settings" : nil))
+                let p = await Notices.problem(), open = await Notices.notAsked()
+                out.append(Row(id: "notices", symbol: "bell.fill", title: "Messages of new episodes", detail: p ?? (open ? "iOS has not asked you yet" : "Allowed"), state: open ? .look : p == nil ? .fine : UIDevice.current.userInterfaceIdiom == .phone ? .look : .open, fix: open ? "Allow" : p != nil && UIDevice.current.userInterfaceIdiom == .phone ? "Open Settings" : nil))
             }
         }
         #endif

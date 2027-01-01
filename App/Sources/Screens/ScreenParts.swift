@@ -185,6 +185,13 @@ struct NewDot: View {
 /// Which topics a note has, worked out once per change of the note.
 @MainActor enum TopicBook {
     private static var known: [String: (at: Date, topics: [Topic])] = [:]
+    /// Finds the topics of all notes that have none yet, off the screen's thread.
+    static func fill(_ notes: [Note]) async {
+        let open = notes.filter { known[$0.id]?.at != $0.changedAt }
+        guard !open.isEmpty else { return }
+        let found = await Task.detached(priority: .utility) { open.map { ($0.id, $0.changedAt, Topics.of($0)) } }.value
+        for (id, at, t) in found { known[id] = (at, t) }
+    }
     static func of(_ n: Note) -> [Topic] {
         if let k = known[n.id], k.at == n.changedAt { return k.topics }
         let t = Topics.of(n); known[n.id] = (n.changedAt, t)

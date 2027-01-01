@@ -708,6 +708,7 @@ final class Player {
             return
         }
         noteMaker.adopt(note.id)
+        noteMaker.onPressed?(note.id)
         lastNoteID = note.id; lastKeptSeconds = settings.secondsBefore; furtherLine = nil
         settle(note.id)
         buzz()

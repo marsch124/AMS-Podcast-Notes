@@ -43,10 +43,24 @@ final class ShelfTests: XCTestCase {
         XCTAssertEqual(up.map { Upcoming.title($0.day, now: day(0), calendar: cal) }, ["Today"]); XCTAssertEqual(up[0].shows, [a])
     }
     func testToldOnce() {
-        let s = show("A"), list = [episode(s, 0), episode(s, -2), episode(s, -40)]
-        XCTAssertEqual(NewEpisodes.toTell(list, since: day(-3), now: day(0).addingTimeInterval(60)).map(\.key), ["e0", "e-2"])
-        XCTAssertEqual(NewEpisodes.toTell(list, since: day(0), now: day(1)), [])
-        XCTAssertEqual(NewEpisodes.toTell(list, since: day(-90), now: day(20)), [])
+        let s = show("A"), old = [episode(s, -2), episode(s, -40)]
+        var told = Told(began: day(0), list: old)
+        XCTAssertEqual(told.take(old, now: day(0)).count, 0)
+        // One comes late with yesterday's midnight as its date, one is new today; each is told once, also when its date moves.
+        let late = [episode(s, 1), episode(s, 0)] + old
+        XCTAssertEqual(told.take(late, now: day(1).addingTimeInterval(60)).map(\.key), ["e1", "e0"])
+        var moved = late; moved[0].date = day(2)
+        XCTAssertEqual(told.take(moved, now: day(2).addingTimeInterval(60)), [])
+    }
+    func testGroupAndBellOutliveANewerFeedRead() {
+        var mine = show("A"); mine.group = "News"; mine.tells = true; mine.chosenAt = day(1); mine.playedUpTo = day(0); mine.playedSetAt = day(1); mine.touch(day(1))
+        var feed = show("A"); feed.author = "New author"; feed.touch(day(2))
+        let both = Library.merged(Library(shows: [mine]), Library(shows: [feed])).liveShows[0]
+        XCTAssertEqual(both.author, "New author"); XCTAssertEqual(both.group, "News"); XCTAssertTrue(both.tells); XCTAssertEqual(both.playedUpTo, day(0))
+        // A safety copy from before brought back: its state wins over the shared file, also where it says nothing.
+        var back = show("A"); back.stampAll(day(3))
+        let after = Library.merged(Library(shows: [both]), Library(shows: [back])).liveShows[0]
+        XCTAssertNil(after.playedUpTo); XCTAssertEqual(after.group, ""); XCTAssertFalse(after.tells)
     }
     func testSearchEpisodesAndSuggestions() {
         let s = show("A"), e = episode(s, 0, "Die Kunst der Pause")

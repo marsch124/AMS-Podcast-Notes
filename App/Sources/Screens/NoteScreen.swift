@@ -85,7 +85,7 @@ struct NoteScreen: View {
             }
         }
         .tint(Theme.note)
-        .sendSheets($sending, note: note)
+        .sendSheets($sending, note: note) { store.say($0) }
         .onAppear {
             AnnaBook.address = store.data.settings.anna
             for s in SendSheet.allCases where PictureArgs.sheet("send" + s.rawValue) { sending = s }

@@ -112,8 +112,10 @@ public enum ShowFile {
     /// the file is not the app's, or it says the same already.
     public static func text(showID: String, title: String, notes: [Note], old: String?, calendar: Calendar = .current) -> String? {
         if let old, !belongs(old, to: showID) { return nil }
-        let kept = old.flatMap { o in o.range(of: "\n" + own).map { String(o[$0.lowerBound...].dropFirst()) } } ?? own + "\n"
-        var t = "---\n" + mark + "\nshow-id: " + showID + "\n---\n\n# " + Paragon.oneLine(title) + "\n\nWritten by Podcast Notes. Your own lines go under the last heading; they stay.\n"
+        if let old, lostHeading(old) { return nil }
+        let kept = old.flatMap(ownPart) ?? own + "\n"
+        // The top block with what he added to it (tags, properties) stays as it is.
+        var t = (old.flatMap(top) ?? "---\n" + mark + "\nshow-id: " + showID + "\n---\n") + "\n# " + Paragon.oneLine(title) + "\n\nWritten by Podcast Notes. Your own lines go under the last heading; they stay.\n"
         for g in NoteGroups.byEpisode(notes) {
             t += "\n## " + Paragon.oneLine(g.episodeTitle) + (g.episodeDate.map { " (" + DayText.short($0, calendar: calendar) + ")" } ?? "") + "\n"
             for n in g.notes { t += "\n" + Markdown.note(n) }
@@ -122,9 +124,20 @@ public enum ShowFile {
         return t == old ? nil : t
     }
     public static func belongs(_ text: String, to showID: String) -> Bool {
-        let head = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(8)
-        return head.contains { $0 == mark[...] } && head.contains { $0 == "show-id: " + showID }
+        let head = (top(text) ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        return head.contains(mark) && head.contains("show-id: " + showID)
     }
+    /// From "---" to the next "---", both with their line ends.
+    private static func top(_ text: String) -> String? {
+        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n", range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) else { return nil }
+        return String(text[..<end.upperBound])
+    }
+    /// From his heading on; also when he gave it another level or other capitals.
+    private static func ownPart(_ text: String) -> String? {
+        text.range(of: "(?im)^#{1,6}[ \\t]*my own lines[ \\t]*$", options: .regularExpression).map { String(text[$0.lowerBound...]) }
+    }
+    /// His heading is gone: nobody can tell which lines are his, so the file is left alone.
+    public static func lostHeading(_ text: String) -> Bool { ownPart(text) == nil }
 }
 
 public enum Markdown {
@@ -161,6 +174,10 @@ public enum PlainFolder {
                     let sound = !n.hasSound ? nil : "Sounds/" + n.id + ".m4a"
                     if let sound { sounds.append(Sound(clip: n.clipFile, path: folder + "/" + sound)) }
                     t += "\n" + Markdown.note(n, sound: sound)
+                    if n.comment == NoteWords.commentAsSound {
+                        sounds.append(Sound(clip: NoteWords.commentName(n.id), path: folder + "/Sounds/" + n.id + " comment.m4a"))
+                        t += "\n[Hear what I said](Sounds/" + n.id + "%20comment.m4a)\n"
+                    }
                 }
                 files.append(File(path: folder + "/" + FileName.once(day + FileName.safe(g.episodeTitle), &names) + ".md", text: t))
             }

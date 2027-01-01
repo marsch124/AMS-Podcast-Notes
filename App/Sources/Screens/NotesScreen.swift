@@ -43,8 +43,19 @@ struct NotesScreen: View {
         }
     }
     /// The notes of this place, before search and filter.
-    private var all: [Note] { store.data.notes(in: place, now: AppClock.now) }
-    private func shown(_ all: [Note]) -> [Note] {
+    /// A search in all notes looks in the archive too; such a note says so.
+    private var all: [Note] { place == .all && !query.trimmed.isEmpty ? store.data.liveNotes : store.data.notes(in: place, now: AppClock.now) }
+    /// What the list shows, worked out once for each change, not at each drawing.
+    private var shown: [Note] {
+        let key = ShownMemo.Key(notes: store.data.notes, place: place, filter: filter, query: query, look: look, opened: opened, time: Int(AppClock.now.timeIntervalSince1970 / 600))
+        if memo.key == key { return memo.notes }
+        let list = filtered(all)
+        memo.key = key; memo.notes = list
+        return list
+    }
+    @State private var memo = ShownMemo()
+    @State private var topicCounts: [Topic: Int] = [:]
+    private func filtered(_ all: [Note]) -> [Note] {
         guard place != .bin else { return all }
         let now = AppClock.now
         return all.filter { n in
@@ -63,7 +74,11 @@ struct NotesScreen: View {
         // The first note stays open when a newer one arrives above it.
         .onChange(of: isWide ? shownID ?? "" : "narrow", initial: true) { _, _ in
             // Also when the open one was removed on another device: the one shown now is the open one.
-            if isWide, let id = shownID, chosen != id { chosen = id; choseItself = id }
+            if isWide, let id = shownID, chosen != id {
+                chosen = id; choseItself = id
+                // It stays in "Not looked at yet" once it is looked at: else the next one would open, and the next.
+                opened.insert(id)
+            }
         }
         // A window made narrow or wide keeps the open note.
         .onChange(of: isWide) { _, wide in
@@ -72,7 +87,15 @@ struct NotesScreen: View {
         }
         // Another place: its list, nothing chosen, nothing narrowed.
         .onChange(of: desk.notesPlace) { _, _ in path = []; marked = nil; filter = NoteFilter(); opened = []; query = "" }
-        .onChange(of: filter.onlyNew) { _, _ in opened = [] }
+        .onChange(of: filter.onlyNew) { _, _ in opened = Set(store.data.liveNotes.filter { $0.isNew && $0.id == chosen }.map(\.id)) }
+        // The topics for the menu, found beside the screen's own work.
+        .task(id: "\(place)|\(store.data.notes.items.count)|\(store.data.notes.items.map(\.changedAt).max()?.timeIntervalSince1970 ?? 0)") {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await TopicBook.fill(all)
+            guard !Task.isCancelled else { return }
+            topicCounts = Dictionary(all.flatMap { TopicBook.of($0) }.map { ($0, 1) }, uniquingKeysWith: +)
+        }
         // A link or `-note` names a note; it opens as soon as the data has it.
         .onChange(of: "\(desk.openNoteID ?? "")|\(store.data.notes.items.count)|\(desk.writing == nil)", initial: true) { _, _ in openWanted() }
     }
@@ -114,7 +137,7 @@ struct NotesScreen: View {
     }
     /// The note on the right: the chosen one while the list shows it, else the first of the list.
     private var shownID: String? {
-        let ids = ordered(shown(all)).map(\.id)
+        let ids = ordered(shown).map(\.id)
         if let chosen, ids.contains(chosen) { return chosen }
         return ids.first
     }
@@ -145,7 +168,7 @@ struct NotesScreen: View {
         list.navigationTitle(title)
             .toolbar { bar }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let marked { ChosenBar(ids: marked, place: place) { self.marked = nil } } else { listeningLine }
+                if let marked { ChosenBar(ids: marked.intersection(shown.map(\.id)), place: place) { self.marked = nil } } else { listeningLine }
             }
     }
     @ViewBuilder private var listeningLine: some View {
@@ -160,7 +183,7 @@ struct NotesScreen: View {
         if marked != nil {
             ToolbarItem(placement: .cancellationAction) { Button("Done") { marked = nil }.accessibilityIdentifier("choose-done") }
             ToolbarItem(placement: .primaryAction) {
-                let ids = Set(shown(all).map(\.id))
+                let ids = Set(shown.map(\.id))
                 Button(marked == ids ? "Choose none" : "Choose all") { marked = marked == ids ? [] : ids }.accessibilityIdentifier("choose-all")
             }
         } else {
@@ -182,11 +205,11 @@ struct NotesScreen: View {
             }
             .pickerStyle(.inline)
             Picker("When", selection: $filter.period) { ForEach(NotePeriod.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.menu)
-            let topics = all.flatMap { TopicBook.of($0) }
+            let topics = topicCounts
             Picker("Topic", selection: $filter.topic) {
                 Text("Any topic").tag(Topic?.none)
-                ForEach(Topic.allCases.filter { t in topics.contains(t) || filter.topic == t }) { t in
-                    Label("\(t.title) (\(topics.count { $0 == t }))", systemImage: t.symbol).tag(Topic?.some(t))
+                ForEach(Topic.allCases.filter { t in topics[t] != nil || filter.topic == t }) { t in
+                    Label("\(t.title) (\(topics[t] ?? 0))", systemImage: t.symbol).tag(Topic?.some(t))
                 }
             }
             .pickerStyle(.menu)
@@ -197,7 +220,7 @@ struct NotesScreen: View {
 
     private var moreMenu: some View {
         Menu {
-            Button("Choose several", systemImage: "checkmark.circle") { marked = [] }.disabled(shown(all).isEmpty).accessibilityIdentifier("notes-choose")
+            Button("Choose several", systemImage: "checkmark.circle") { marked = [] }.disabled(shown.isEmpty).accessibilityIdentifier("notes-choose")
             Divider()
             Button("Notes by show", systemImage: Part.shows.symbol) { showsCounts = true }.accessibilityIdentifier("notes-by-show")
             if place != .archive { Button("Archive (\(store.data.liveNotes.count(where: \.archived)))", systemImage: "archivebox") { desk.notesPlace = .archive }.accessibilityIdentifier("notes-archive") }
@@ -217,7 +240,7 @@ struct NotesScreen: View {
 
     @ViewBuilder private var rows: some View {
         let all = self.all
-        let found = shown(all)
+        let found = shown
         StorageRow()
         if place == .bin {
             Section { ForEach(found) { BinRow(note: $0, marked: mark($0.id)) } } footer: {
@@ -292,13 +315,13 @@ struct NotesScreen: View {
 
     @ViewBuilder private func row(_ note: Note) -> some View {
         if let mark = mark(note.id) {
-            Button { mark.wrappedValue.toggle() } label: { HStack(spacing: 8) { ChosenMark(on: mark.wrappedValue); NoteRow(note: note, byDate: byDate, saysArchive: isShow) } }
+            Button { mark.wrappedValue.toggle() } label: { HStack(spacing: 8) { ChosenMark(on: mark.wrappedValue); NoteRow(note: note, byDate: byDate, saysArchive: isShow || !query.trimmed.isEmpty) } }
                 .buttonStyle(.plain).accessibilityAddTraits(mark.wrappedValue ? .isSelected : []).accessibilityIdentifier("choose-\(note.id)")
         } else if isWide {
-            NoteRow(note: note, byDate: byDate, saysArchive: isShow).tag(note.id).noteActions(note).accessibilityIdentifier("note-\(note.id)")
+            NoteRow(note: note, byDate: byDate, saysArchive: isShow || !query.trimmed.isEmpty).tag(note.id).noteActions(note).accessibilityIdentifier("note-\(note.id)")
         } else {
             // Simultaneous, so that "Not looked at" keeps the row while he reads it.
-            NavigationLink(value: note.id) { NoteRow(note: note, byDate: byDate, saysArchive: isShow) }
+            NavigationLink(value: note.id) { NoteRow(note: note, byDate: byDate, saysArchive: isShow || !query.trimmed.isEmpty) }
                 .onChange(of: path) { _, p in if p == [note.id] { opened.insert(note.id) } }
                 .noteActions(note).accessibilityIdentifier("note-\(note.id)")
         }
@@ -392,6 +415,12 @@ private struct BinRow: View {
 }
 
 /// The circle in front of a note while he chooses several: filled with a tick = chosen.
+@MainActor private final class ShownMemo {
+    struct Key: Equatable { var notes: Records<Note>, place: NotesPlace, filter: NoteFilter, query: String, look: SearchPlace, opened: Set<String>, time: Int }
+    var key: Key?
+    var notes: [Note] = []
+}
+
 private struct ChosenMark: View {
     var on: Bool
     var body: some View {

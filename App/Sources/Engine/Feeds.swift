@@ -110,6 +110,9 @@ final class Feeds {
             onRead?(store.data.show(show.id) ?? now, list)
         case .problem(let why):
             problems[show.id] = why
+        case .stopped:
+            tried.remove(show.id)
+            return
         }
         LocalFile.write(marks, to: Feeds.marksURL)
     }
@@ -127,6 +130,8 @@ final class Feeds {
                 for s in batch { group.addTask { await self.refresh(show: s) } }
             }
         }
+        // Stopped on the way (he let go of the list): nothing is known, so the next look comes as if this one had not been.
+        guard !Task.isCancelled else { return }
         let failed = shows.filter { problems[$0.id] != nil }
         if failed.isEmpty { lastProblem = nil }
         else if failed.allSatisfy({ problems[$0.id] == Feeds.noInternet }) { lastProblem = Feeds.noInternet }
@@ -148,6 +153,8 @@ final class Feeds {
         while !rest.isEmpty, !Task.isCancelled {
             let batch = rest.prefix(6); rest = rest.dropFirst(6)
             await withTaskGroup(of: Void.self) { group in for s in batch { group.addTask { await self.refresh(show: s) } } }
+            // One that was being read already is waited for.
+            while !Task.isCancelled, batch.contains(where: { running.contains($0.id) }) { try? await Task.sleep(for: .milliseconds(100)) }
         }
     }
 
@@ -169,7 +176,8 @@ final class Feeds {
     }
 
     /// Apple's podcast search, by name.
-    func search(_ words: String) async -> [FoundShow] {
+    /// `quiet`: asked by the app itself, so nothing is said about it.
+    func search(_ words: String, quiet: Bool = false) async -> [FoundShow] {
         let wanted = words.trimmed
         guard !wanted.isEmpty else { return [] }
         if Store.isSample { return FoundShow.sample }
@@ -184,9 +192,9 @@ final class Feeds {
         }
         do {
             let (data, response) = try await Feeds.session.data(from: url)
-            guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else { lastProblem = "The search did not answer. Try again in a moment."; return [] }
+            guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else { if !quiet { lastProblem = "The search did not answer. Try again in a moment." }; return [] }
             let answer = try JSONDecoder().decode(Answer.self, from: data)
-            lastProblem = nil
+            if !quiet { lastProblem = nil }
             var seen = Set<String>()
             return answer.results.compactMap { r in
                 guard let feed = r.feedUrl?.trimmed, !feed.isEmpty, let title = r.collectionName?.trimmed, !title.isEmpty else { return nil }
@@ -195,7 +203,7 @@ final class Feeds {
             }
         } catch {
             if (error as? URLError)?.code == .cancelled || error is CancellationError { return [] }
-            lastProblem = Engine.isNoInternet(error) ? Feeds.noInternet : "The search did not answer. Try again in a moment."
+            if !quiet { lastProblem = Engine.isNoInternet(error) ? Feeds.noInternet : "The search did not answer. Try again in a moment." }
             return []
         }
     }
@@ -226,7 +234,8 @@ final class Feeds {
     private func whenLoaded() async { while !loaded { try? await Task.sleep(for: .milliseconds(50)) } }
 
     private func refreshIfDue() async {
-        guard Engine.plays, loaded else { return }
+        // Started by iOS in the background: only the shows he is told of are read (`readTold`).
+        guard Engine.plays, loaded, !Engine.isInBack else { return }
         if Refresh.isDue(last: lastRefreshed, now: Date()), !store.data.liveShows.isEmpty { await refreshAll() } else { await readNewShows() }
     }
 
@@ -269,6 +278,8 @@ final class Feeds {
         /// The server says nothing changed.
         case same
         case problem(String)
+        /// iOS ended the time the app had in the background: nothing is known.
+        case stopped
     }
 
     /// Asks https first; plain http only for an address that was given as http.
@@ -288,6 +299,7 @@ final class Feeds {
                 guard let feed = Feed.parse(data) else { last = .problem(unreadable); continue }
                 return .feed(feed, etag: http?.value(forHTTPHeaderField: "ETag"), modified: http?.value(forHTTPHeaderField: "Last-Modified"))
             } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { return .stopped }
                 last = .problem(Engine.isNoInternet(error) ? noInternet : unreadable)
             }
         }

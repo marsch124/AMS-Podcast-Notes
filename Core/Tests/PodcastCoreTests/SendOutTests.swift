@@ -65,4 +65,17 @@ final class SendOutTests: XCTestCase {
         XCTAssertEqual(FileName.safe("../a:b/c."), "a b c"); XCTAssertEqual(FileName.safe(" ?? "), "No name")
         XCTAssertEqual(PictureWords.quote(note("n", 0, String(repeating: "word ", count: 200)), limit: 22), "word word word word …")
     }
+
+    func testHisOwnPartsOfAnObsidianFileStay() {
+        let notes = Sample.library().liveNotes.filter { $0.showID == Sample.morning.id }, id = Sample.morning.id
+        let first = ShowFile.text(showID: id, title: "The Morning Desk", notes: notes, old: nil)!
+        // Tags on top, and the heading written another way: both stay, with what is under it.
+        let his = first.replacingOccurrences(of: "---\nmade-by", with: "---\ntags:\n  - a\n  - b\n  - c\n  - d\n  - e\n  - f\n  - g\n  - h\nmade-by").replacingOccurrences(of: ShowFile.own, with: "### My Own Lines") + "Ask about the kiln\n"
+        XCTAssertTrue(ShowFile.belongs(his, to: id))
+        let next = ShowFile.text(showID: id, title: "The Morning Desk", notes: [notes[0]], old: his)!
+        XCTAssertTrue(next.contains("  - h\n")); XCTAssertTrue(next.hasSuffix("### My Own Lines\nAsk about the kiln\n"))
+        XCTAssertNil(ShowFile.text(showID: id, title: "The Morning Desk", notes: [notes[0]], old: next))
+        // Without the heading the file is not touched.
+        XCTAssertNil(ShowFile.text(showID: id, title: "The Morning Desk", notes: [notes[0]], old: his.replacingOccurrences(of: "### My Own Lines", with: "Mine")))
+    }
 }

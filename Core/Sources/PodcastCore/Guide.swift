@@ -43,14 +43,14 @@ public enum Guide {
             l("Clearer voices helps in traffic and wind."),
         ]),
         Part(id: "episode", title: "Chapters and text", symbol: "text.alignleft", paint: Paint.listen, picture: "episode", marks: [Mark(n: 1, x: 14, y: 231), Mark(n: 2, x: 14, y: 661)], lines: [
-            n(1, "Tap a chapter to go there; the one that plays is blue."),
+            n(1, "Tap a chapter to go there; the one that plays is in colour."),
             n(2, "Tap a time to go there, or a link to open it."),
             l("Not every show gives chapters."),
         ]),
         Part(id: "notes", title: "Notes", symbol: "note.text", paint: Paint.notes, picture: "notes", marks: [Mark(n: 1, x: 14, y: 97), Mark(n: 2, x: 16, y: 163)], lines: [
             n(1, "Notes stand under their episode; the episode with the newest note is on top."),
             n(2, "A tap opens the note."),
-            l("A green dot: you have not looked at this note yet."),
+            l("A small dot: you have not looked at this note yet."),
             l("Swipe a note to copy, send, archive or remove it."),
         ]),
         Part(id: "find", title: "Order and filter", symbol: "line.3.horizontal.decrease", paint: Paint.notes, picture: "find", marks: [], lines: [
@@ -86,9 +86,9 @@ public enum Guide {
         Part(id: "words", title: "The words of a note", symbol: "character.cursor.ibeam", paint: Paint.note, picture: "words", marks: [Mark(n: 1, x: 12, y: 108), Mark(n: 2, x: 12, y: 263)], lines: [
             n(1, "Tap a word to hear it from there; the word being said is lit."),
             n(2, "Correct a word, and the app offers to learn the name."),
-            l("Names of people and books are bold and violet."),
+            l("Names of people and books are bold and in colour."),
         ]),
-        Part(id: "shows", title: "Shows and episodes", symbol: "square.stack.fill", paint: Paint.shows, picture: "shows", marks: [Mark(n: 1, x: 268, y: 28), Mark(n: 2, x: 16, y: 155)], lines: [
+        Part(id: "shows", title: "Shows and episodes", symbol: "square.stack.fill", paint: Paint.shows, picture: "shows", marks: [Mark(n: 1, x: 306, y: 63), Mark(n: 2, x: 16, y: 155)], lines: [
             n(1, "Press + to add a show by its name."),
             n(2, "Tap a show, then an episode, and it plays."),
             l("Swipe or hold an episode to put it in the queue."),
@@ -110,7 +110,7 @@ public enum Guide {
             l("Tap an episode to play it now; swipe to take it out."),
         ]),
         Part(id: "search", title: "Search", symbol: "magnifyingglass", paint: Paint.notes, picture: "search", marks: [], lines: [
-            l("The magnifying glass finds any word in your notes."),
+            l("The magnifying glass finds any word in your notes, also in the archive."),
             l("It also finds your shows by name."),
             l("My comments: only what you said or wrote yourself."),
             l("Episodes: any word in the episodes of your shows."),
@@ -134,8 +134,8 @@ public enum Guide {
     public static let signs: [Sign] = [
         Sign(id: "kept", symbol: "bookmark.fill", paint: Paint.keep, name: "Gold bookmark", meaning: "Keep a note, or a note was kept; a number says how many"),
         Sign(id: "bar", symbol: "bookmark.fill", paint: Paint.keep, name: "Small gold bar on the time line", meaning: "A note was kept at this moment"),
-        Sign(id: "new", symbol: "circle.fill", paint: Paint.notes, name: "Green dot", meaning: "You have not looked at this note yet"),
-        Sign(id: "chosen", symbol: "checkmark.circle.fill", paint: Paint.notes, name: "Green circle with a tick", meaning: "Chosen, while you choose several notes; an empty circle is not"),
+        Sign(id: "new", symbol: "circle.fill", paint: Paint.notes, name: "Small dot", meaning: "You have not looked at this note yet"),
+        Sign(id: "chosen", symbol: "checkmark.circle.fill", paint: Paint.notes, name: "Circle with a tick", meaning: "Chosen, while you choose several notes; an empty circle is not"),
         Sign(id: "filter", symbol: "line.3.horizontal.decrease.circle.fill", paint: Paint.notes, name: "Three short lines in a filled circle", meaning: "Only some notes are shown"),
         Sign(id: "ring", symbol: "circle.circle", paint: Paint.settings, name: "Line around a colour or an icon", meaning: "The one you chose"),
         Sign(id: "gap", symbol: "ellipsis", paint: Paint.listen, name: "Small gap in the time line", meaning: "A chapter begins here"),
@@ -147,9 +147,9 @@ public enum Guide {
         Sign(id: "played", symbol: "checkmark", paint: Paint.shows, name: "Tick", meaning: "Played"),
         Sign(id: "bell", symbol: "bell.fill", paint: Paint.shows, name: "Small bell", meaning: "This show tells you of a new episode"),
         Sign(id: "drag", symbol: "line.3.horizontal", paint: Paint.shows, name: "Three lines", meaning: "Hold and drag to change the order"),
-        Sign(id: "blue", symbol: "play.fill", paint: Paint.listen, name: "Blue title or button", meaning: "In the player now, or plays sound"),
-        Sign(id: "lit", symbol: "highlighter", paint: Paint.listen, name: "Word on blue", meaning: "This word is being said now"),
-        Sign(id: "name", symbol: "person.fill", paint: Paint.note, name: "Bold violet word", meaning: "The name of a person or a book"),
+        Sign(id: "blue", symbol: "play.fill", paint: Paint.listen, name: "Title or button in the player’s colour", meaning: "In the player now, or plays sound"),
+        Sign(id: "lit", symbol: "highlighter", paint: Paint.listen, name: "Word on a coloured ground", meaning: "This word is being said now"),
+        Sign(id: "name", symbol: "person.fill", paint: Paint.note, name: "Bold word in colour", meaning: "The name of a person or a book"),
         Sign(id: "cover", symbol: "photo.fill", paint: Paint.listen, name: "Colour of the player", meaning: "Comes from the show’s picture; it has no other meaning"),
         Sign(id: "moon", symbol: "moon.fill", paint: Paint.shows, name: "Moon", meaning: "Sleep timer: the podcast stops by itself"),
         Sign(id: "alarm", symbol: "exclamationmark.triangle.fill", paint: Paint.alarm, name: "Red triangle", meaning: "Something did not work; the words beside it say what"),

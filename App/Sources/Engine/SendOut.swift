@@ -14,8 +14,8 @@ import AppKit
 @MainActor @Observable
 final class SendOut {
     private let store: Store
-    /// The notes this iPhone took itself: only it sends them, so two devices never send the same one.
-    @ObservationIgnored private let isMine: (String) -> Bool
+    /// His spoken comment to a note is still to become words: the note waits for it.
+    @ObservationIgnored private let commentOpen: (String) -> Bool
     /// Why sending by itself stands still, in plain words.
     private(set) var paragonProblem: String?
     private(set) var obsidianName: String?
@@ -25,17 +25,39 @@ final class SendOut {
     private(set) var handedLine: String?
 
     private nonisolated static let handedKey = "paragonHandedOver", folderKey = "obsidianFolder"
+    private nonisolated static var hereURL: URL { Engine.folder("Notes").appendingPathComponent("to send from here.json") }
+    /// Not written yet: after a restart, before the iPhone is unlocked, the list cannot be read, and is never written over.
+    @ObservationIgnored private var pressedNow: [String] = []
     @ObservationIgnored private var later: Task<Void, Never>?
     @ObservationIgnored private var writing = false
     /// One after the other, off the screen's thread: a folder in iCloud or on a network can be slow.
     @ObservationIgnored private let io = DispatchQueue(label: "podcastnotes.sendout", qos: .utility)
 
-    init(store: Store, isMine: @escaping (String) -> Bool) {
-        self.store = store; self.isMine = isMine
+    init(store: Store, commentOpen: @escaping (String) -> Bool) {
+        self.store = store; self.commentOpen = commentOpen
         if Store.isSample { obsidianName = LaunchArg.has("-obsidian") ? "Podcasts" : nil; return }
         guard !Engine.isQuiet else { return }
         if let (url, _) = SendOut.obsidianFolder() { obsidianName = url.lastPathComponent }
         watch(); soon()
+    }
+
+    /// A note was pressed on this iPhone: only it sends the note, so two devices never send the same one. Kept until the
+    /// note has gone, also over a restart.
+    func pressed(_ id: String) {
+        guard !Engine.isQuiet else { return }
+        pressedNow.append(id)
+        _ = here()
+    }
+    /// The notes pressed here; nil while the list is out of reach.
+    private func here() -> Set<String>? {
+        var known: [String]
+        switch LocalFile.look([String].self, SendOut.hereURL) {
+        case .value(let v): known = v
+        case .absent: known = []
+        case .outOfReach: return nil
+        }
+        if !pressedNow.isEmpty { known = Array((known + pressedNow).suffix(2000)); LocalFile.write(known, to: SendOut.hereURL); pressedNow = [] }
+        return Set(known)
     }
 
     /// Looks a few seconds after the last change of the notes.
@@ -44,13 +66,14 @@ final class SendOut {
             Task { @MainActor in self?.watch(); self?.soon() }
         }
     }
-    private func soon() {
+    private func soon(after seconds: Double = 4) {
         later?.cancel()
         later = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, let self else { return }
-            self.sendDue()
+            let waits = self.sendDue()
             self.writeObsidian()
+            if waits { self.soon(after: 60) }
         }
     }
 
@@ -66,22 +89,29 @@ final class SendOut {
     }
     private nonisolated static func group(_ name: String) -> URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) }
 
-    private func sendDue() {
+    /// True when something waits that nobody will announce.
+    private func sendDue() -> Bool {
         #if os(iOS)
         let handed = Set(UserDefaults.standard.stringArray(forKey: SendOut.handedKey) ?? [])
-        let due = Paragon.due(store.data).filter { isMine($0.id) && !handed.contains($0.id) }
-        guard store.data.settings.sendAllSince != nil else { paragonProblem = nil; return }
-        guard SendOut.opens("amspara"), let folder = SendOut.group("group.com.schabbauer.amspara") else { paragonProblem = "PARAGON is not on this iPhone. The notes wait here."; return }
+        guard let here = here() else { return true }
+        let due = Paragon.due(store.data).filter { here.contains($0.id) && !handed.contains($0.id) }
+        guard store.data.settings.sendAllSince != nil else { paragonProblem = nil; return false }
+        guard SendOut.opens("amspara"), let folder = SendOut.group("group.com.schabbauer.amspara") else { paragonProblem = "PARAGON is not on this iPhone. The notes wait here."; return !due.isEmpty }
         paragonProblem = nil
+        var waits = false
         for n in due {
+            if commentOpen(n.id) { waits = true; continue }
             guard let bytes = try? ParagonLine(n).bytes(), SendOut.append(bytes, to: folder.appendingPathComponent(ParagonLine.fileName)) else {
                 paragonProblem = "A note could not be handed to PARAGON. It is tried again."
-                return
+                return true
             }
             // Remembered here first: also when the mark cannot be saved, the note never goes twice.
             UserDefaults.standard.set(Array(((UserDefaults.standard.stringArray(forKey: SendOut.handedKey) ?? []) + [n.id]).suffix(2000)), forKey: SendOut.handedKey)
             store.fillNote(n.id) { $0.setSent() }
         }
+        return waits
+        #else
+        return false
         #endif
     }
 
@@ -143,30 +173,37 @@ final class SendOut {
         #endif
         guard let mark else { obsidianLine = "This folder cannot be used. Choose another."; return }
         UserDefaults.standard.set(mark, forKey: SendOut.folderKey)
-        obsidianName = url.lastPathComponent; obsidianLine = nil
+        obsidianName = url.lastPathComponent; obsidianLine = nil; round += 1; written = nil
         writeObsidian()
     }
     /// The files stay where they are.
-    func stopObsidian() { UserDefaults.standard.removeObject(forKey: SendOut.folderKey); obsidianName = nil; obsidianLine = nil }
+    func stopObsidian() { UserDefaults.standard.removeObject(forKey: SendOut.folderKey); obsidianName = nil; obsidianLine = nil; round += 1; written = nil }
 
+    /// What the files say already: where he listens and what he queues changes nothing in them.
+    @ObservationIgnored private var written: (notes: Records<Note>, shows: [String])?
+    /// Another folder was chosen, or none, while one was being written.
+    @ObservationIgnored private var round = 0
     private func writeObsidian() {
         guard !Engine.isQuiet, obsidianName != nil, store.hasReadSharedFile, !writing else { return }
-        let data = store.data
+        let data = store.data, titles = data.shows.items.map { $0.id + $0.title }, now = round
+        if let written, written.notes == data.notes, written.shows == titles { return }
         writing = true
         io.async {
-            let result = SendOut.writeShows(data)
+            let (result, whole) = SendOut.writeShows(data)
             Task { @MainActor in
                 self.writing = false
+                guard now == self.round else { self.writeObsidian(); return }
+                self.written = whole ? (data.notes, titles) : nil
                 self.obsidianLine = result
                 if self.store.data.notes != data.notes { self.soon() }
             }
         }
     }
     /// Only files the app made itself, and only when they say something else than before.
-    private nonisolated static func writeShows(_ data: Library) -> String {
-        guard let (folder, stale) = obsidianFolder() else { return "The folder is not there any more. Choose it again." }
+    private nonisolated static func writeShows(_ data: Library) -> (String, Bool) {
+        guard let (folder, stale) = obsidianFolder() else { return ("The folder is not there any more. Choose it again.", false) }
         let open = folder.startAccessingSecurityScopedResource(); defer { if open { folder.stopAccessingSecurityScopedResource() } }
-        guard FileManager.default.fileExists(atPath: folder.path) else { return "The folder is not there right now." }
+        guard FileManager.default.fileExists(atPath: folder.path) else { return ("The folder is not there right now.", false) }
         if stale {
             #if os(macOS)
             if let m = try? folder.bookmarkData(options: .withSecurityScope) { UserDefaults.standard.set(m, forKey: folderKey) }
@@ -174,7 +211,7 @@ final class SendOut {
             if let m = try? folder.bookmarkData() { UserDefaults.standard.set(m, forKey: folderKey) }
             #endif
         }
-        var failed = 0, shows = 0
+        var failed = 0, shows = 0, left = 0
         for (id, all) in Dictionary(grouping: data.notes.items, by: \.showID).sorted(by: { $0.key < $1.key }) {
             let live = all.filter { !$0.isRemoved }
             let title = data.show(id)?.title ?? live.first?.showTitle ?? all[0].showTitle
@@ -190,6 +227,7 @@ final class SendOut {
                 case .text(let old):
                     guard ShowFile.belongs(old, to: id) else { continue }
                     done = true
+                    if ShowFile.lostHeading(old) { left += 1; continue }
                     if let t = ShowFile.text(showID: id, title: title, notes: live, old: old), !write(t, url) { failed += 1 }
                 case .outOfReach: done = true; failed += 1
                 }
@@ -197,7 +235,9 @@ final class SendOut {
             if !done { failed += 1 }
             if !live.isEmpty { shows += 1 }
         }
-        return failed == 0 ? "\(count(shows, "file")), up to date" : "\(count(failed, "file")) could not be written. Tried again with the next note."
+        if failed > 0 { return ("\(count(failed, "file")) could not be written. Tried again with the next note.", false) }
+        if left > 0 { return ("The heading “My own lines” is missing in \(count(left, "file")), so nothing is written there. Put it back.", false) }
+        return ("\(count(shows, "file")), up to date", true)
     }
     private enum Old { case absent, text(String), outOfReach }
     private nonisolated static func read(_ url: URL) -> Old {
